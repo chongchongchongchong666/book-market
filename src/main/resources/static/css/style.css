@@ -919,7 +919,7 @@ footer .foot-links a:hover { color: var(--brand); }
 
 /* 拖拽上传区 */
 .dropzone {
-  border: 2px dashed var(--line-strong, #D8CBB8); border-radius: 8px; padding: 46px 24px;
+  border: 2px dashed var(--line-strong, #D8CBB8); border-radius: var(--radius); padding: 46px 24px;
   text-align: center; cursor: pointer; transition: all .25s ease; background: #FCFAF6;
 }
 .dropzone:hover, .dropzone.dragging {
