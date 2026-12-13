@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<!-- ============================================================
+     注册页 v2：表单校验（与后端规则一一对应）+ 引导登录
+     ============================================================ -->
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head><th:block th:replace="~{fragments :: head-full('注册 · 卷卷书市')}" /></head>
+<body>
+
+<header th:replace="~{fragments :: header}"></header>
+
+<main class="container" id="app" v-cloak>
+    <div class="auth-shell fade-up">
+
+        <!-- 左：品牌叙事（小屏隐藏，保证注册主路径） -->
+        <aside class="auth-side">
+            <div class="eyebrow">卷卷书市 · SECOND-HAND BOOKS</div>
+            <h1>注册一个账号<br>把<em>闲置好书</em>流转起来</h1>
+            <p class="lead">浏览、加购、下单即注册可用。密码经加盐哈希存储，账号数据严格隔离。</p>
+            <div class="auth-points">
+                <div class="pt"><span class="dot"></span><span><b>免费注册</b>：普通用户可浏览与下单</span></div>
+                <div class="pt"><span class="dot"></span><span><b>数据隔离</b>：订单、收藏、地址仅本人可见</span></div>
+                <div class="pt"><span class="dot"></span><span><b>购物车同步</b>：本地暂存与登录账号双向合并</span></div>
+            </div>
+        </aside>
+
+        <!-- 右：注册卡 -->
+        <section class="auth-card">
+            <h2>创建账号</h2>
+            <p class="auth-sub">注册即成为普通用户，可浏览、加购与下单</p>
+
+            <!-- 注册表单 -->
+            <div class="form-item">
+                <label>账号 <span class="req">*</span></label>
+                <el-input :class="{ error: errors.username }" v-model="form.username"
+                          placeholder="4~20 位字母、数字或下划线" maxlength="20" autocomplete="username"></el-input>
+                <div class="form-error">{{ errors.username }}</div>
+            </div>
+            <div class="form-item">
+                <label>昵称 <span class="req">*</span></label>
+                <el-input :class="{ error: errors.nickname }" v-model="form.nickname"
+                          placeholder="2~15 个字符" maxlength="15"></el-input>
+                <div class="form-error">{{ errors.nickname }}</div>
+            </div>
+            <div class="form-item">
+                <label>密码 <span class="req">*</span></label>
+                <el-input :class="{ error: errors.password }" v-model="form.password"
+                          type="password" show-password placeholder="6~20 位密码" maxlength="20"
+                          autocomplete="new-password"></el-input>
+                <div class="form-error">{{ errors.password }}</div>
+            </div>
+            <div class="form-item">
+                <label>确认密码 <span class="req">*</span></label>
+                <el-input :class="{ error: errors.confirmPassword }" v-model="form.confirmPassword"
+                          type="password" show-password placeholder="再次输入密码" maxlength="20"
+                          autocomplete="new-password"></el-input>
+                <div class="form-error">{{ errors.confirmPassword }}</div>
+            </div>
+            <el-button type="primary" style="width:100%" :loading="submitting" @click="submit">注 册</el-button>
+
+            <p class="auth-switch">已有账号？<a href="/login">返回登录</a></p>
+        </section>
+    </div>
+
+    <toast-host></toast-host>
+</main>
+
+<footer th:replace="~{fragments :: footer}"></footer>
+
+<script th:inline="javascript">
+    window.APP_BOOTSTRAP = {
+        loggedIn: false,
+        pageData: { mode: 'register' }
+    };
+</script>
+<div th:replace="~{fragments :: scripts}"></div>
+<script type="module" th:src="@{/js/app/auth.js}"></script>
+
+</body>
+</html>

@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<!-- ============================================================
+     登录页 v2：居中卡片 + 表单校验 + 登录后本地购物车合并
+     ============================================================ -->
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head><th:block th:replace="~{fragments :: head-full('登录 · 卷卷书市')}" /></head>
+<body>
+
+<header th:replace="~{fragments :: header}"></header>
+
+<main class="container" id="app" v-cloak>
+    <div class="auth-shell fade-up">
+
+        <!-- 左：品牌叙事（小屏隐藏，保证登录主路径） -->
+        <aside class="auth-side">
+            <div class="eyebrow">卷卷书市 · SECOND-HAND BOOKS</div>
+            <h1>让每一本旧书<br>找到<em>下一位读者</em></h1>
+            <p class="lead">成色如实描述，价格透明可查。下单金额由后端统一核算，库存实时扣减。</p>
+            <div class="auth-points">
+                <div class="pt"><span class="dot"></span><span><b>成色透明</b>：划线、笔记、破损逐项标注</span></div>
+                <div class="pt"><span class="dot"></span><span><b>后端核价</b>：金额系统计算，杜绝前端篡改</span></div>
+                <div class="pt"><span class="dot"></span><span><b>库存可靠</b>：下单即扣减，永不超卖</span></div>
+            </div>
+        </aside>
+
+        <!-- 右：登录卡 -->
+        <section class="auth-card">
+            <h2>欢迎回来</h2>
+            <p class="auth-sub">登录后可加购、结算并同步你的本地购物车</p>
+
+            <!-- 登录表单 -->
+            <div class="form-item">
+                <label>账号</label>
+                <el-input :class="{ error: errors.username }" v-model="form.username"
+                          placeholder="请输入账号" maxlength="20" autocomplete="username"></el-input>
+                <div class="form-error">{{ errors.username }}</div>
+            </div>
+            <div class="form-item">
+                <label>密码</label>
+                <el-input :class="{ error: errors.password }" v-model="form.password"
+                          type="password" show-password placeholder="请输入密码" maxlength="20"
+                          autocomplete="current-password"></el-input>
+                <div class="form-error">{{ errors.password }}</div>
+            </div>
+            <el-button type="primary" style="width:100%" :loading="submitting" @click="submit">登 录</el-button>
+
+            <p class="auth-switch">还没有账号？<a href="/register">立即注册</a></p>
+
+            <!-- 演示账号提示 -->
+            <div class="auth-demo">
+                演示账号（密码均为 <b>123456</b>）：<br>
+                student 普通用户 · merchant 商家 · admin 管理员
+            </div>
+        </section>
+    </div>
+
+    <toast-host></toast-host>
+</main>
+
+<footer th:replace="~{fragments :: footer}"></footer>
+
+<script th:inline="javascript">
+    window.APP_BOOTSTRAP = {
+        loggedIn: false,
+        pageData: { mode: 'login' }
+    };
+</script>
+<div th:replace="~{fragments :: scripts}"></div>
+<script type="module" th:src="@{/js/app/auth.js}"></script>
+
+</body>
+</html>

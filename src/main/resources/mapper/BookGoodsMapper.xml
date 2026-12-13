@@ -1,0 +1,193 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- ============================================================
+     商品 Mapper 动态 SQL 映射文件
+     能力：关键字/成色/价格区间/分类组合筛选 + 多字段排序 + 分页
+     ============================================================ -->
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.bookmarket.mapper.BookGoodsMapper">
+
+    <!-- 可复用的检索条件片段（WHERE 过滤：未逻辑删除 + 已上架） -->
+    <sql id="searchCondition">
+        WHERE g.is_deleted = 0 AND g.status = 1
+        <!-- 关键字模糊匹配：书名 / 作者 / 出版社 -->
+        <if test="keyword != null and keyword != ''">
+            AND (g.name LIKE CONCAT('%', #{keyword}, '%')
+                 OR g.author LIKE CONCAT('%', #{keyword}, '%')
+                 OR g.publisher LIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+        <!-- 分类精准检索 -->
+        <if test="categoryId != null">
+            AND g.category_id = #{categoryId}
+        </if>
+        <!-- 成色等级筛选 -->
+        <if test="conditionGrade != null and conditionGrade != ''">
+            AND g.condition_grade = #{conditionGrade}
+        </if>
+        <!-- 自定义价格区间筛选 -->
+        <if test="minPrice != null">
+            AND g.price &gt;= #{minPrice}
+        </if>
+        <if test="maxPrice != null">
+            AND g.price &lt;= #{maxPrice}
+        </if>
+    </sql>
+
+    <!-- 排序片段：综合默认 / 价格升降 / 销量 / 最新上架 -->
+    <sql id="searchOrder">
+        <choose>
+            <when test="sort == 'price_asc'">ORDER BY g.price ASC, g.id DESC</when>
+            <when test="sort == 'price_desc'">ORDER BY g.price DESC, g.id DESC</when>
+            <when test="sort == 'sales'">ORDER BY g.sales DESC, g.id DESC</when>
+            <when test="sort == 'newest'">ORDER BY g.create_time DESC, g.id DESC</when>
+            <otherwise>ORDER BY g.sales DESC, g.create_time DESC</otherwise>
+        </choose>
+    </sql>
+
+    <!-- 统计检索结果总条数 -->
+    <select id="selectCount" resultType="long">
+        SELECT COUNT(*)
+        FROM book_goods g
+        <include refid="searchCondition"/>
+    </select>
+
+    <!-- 分页检索商品列表（联表填充分类名/商家名） -->
+    <select id="selectList" resultType="com.bookmarket.entity.BookGoods">
+        SELECT g.*, c.name AS category_name, u.nickname AS merchant_name
+        FROM book_goods g
+        LEFT JOIN book_category c ON g.category_id = c.id
+        LEFT JOIN sys_user u ON g.merchant_id = u.id
+        <include refid="searchCondition"/>
+        <include refid="searchOrder"/>
+        LIMIT #{offset}, #{limit}
+    </select>
+
+    <!-- 按ID查询单个商品（联表填充分类名/商家名） -->
+    <select id="selectById" resultType="com.bookmarket.entity.BookGoods">
+        SELECT g.*, c.name AS category_name, u.nickname AS merchant_name
+        FROM book_goods g
+        LEFT JOIN book_category c ON g.category_id = c.id
+        LEFT JOIN sys_user u ON g.merchant_id = u.id
+        WHERE g.id = #{id} AND g.is_deleted = 0
+    </select>
+
+    <!-- 按ID批量查询（购物车/下单校验用，不过滤下架状态） -->
+    <select id="selectByIds" resultType="com.bookmarket.entity.BookGoods">
+        SELECT * FROM book_goods
+        WHERE is_deleted = 0 AND id IN
+        <foreach collection="ids" item="gid" open="(" separator="," close=")">#{gid}</foreach>
+    </select>
+
+    <!-- 全部在售商品（AI 图书索引构建数据源） -->
+    <select id="selectAllOnSale" resultType="com.bookmarket.entity.BookGoods">
+        SELECT g.*, c.name AS category_name, u.nickname AS merchant_name
+        FROM book_goods g
+        LEFT JOIN book_category c ON g.category_id = c.id
+        LEFT JOIN sys_user u ON g.merchant_id = u.id
+        WHERE g.is_deleted = 0 AND g.status = 1
+    </select>
+
+    <!-- 商家后台管理列表条件（含下架 + 关键字筛选） -->
+    <sql id="merchantCondition">
+        WHERE g.merchant_id = #{merchantId} AND g.is_deleted = 0
+        <if test="keyword != null and keyword != ''">
+            AND (g.name LIKE CONCAT('%', #{keyword}, '%')
+                 OR g.author LIKE CONCAT('%', #{keyword}, '%')
+                 OR g.publisher LIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+    </sql>
+
+    <!-- 商家商品总数（后台分页） -->
+    <select id="countByMerchant" resultType="long">
+        SELECT COUNT(*) FROM book_goods g
+        <include refid="merchantCondition"/>
+    </select>
+
+    <!-- 商家商品分页列表（后台管理，支持关键字筛选 + LIMIT 分页） -->
+    <select id="selectPageByMerchant" resultType="com.bookmarket.entity.BookGoods">
+        SELECT g.*, c.name AS category_name
+        FROM book_goods g
+        LEFT JOIN book_category c ON g.category_id = c.id
+        <include refid="merchantCondition"/>
+        ORDER BY g.update_time DESC, g.id DESC
+        LIMIT #{offset}, #{limit}
+    </select>
+
+    <!-- 商家维度查询全部商品（管理用，含下架） -->
+    <select id="selectByMerchantId" resultType="com.bookmarket.entity.BookGoods">
+        SELECT g.*, c.name AS category_name
+        FROM book_goods g
+        LEFT JOIN book_category c ON g.category_id = c.id
+        WHERE g.merchant_id = #{merchantId} AND g.is_deleted = 0
+        ORDER BY g.update_time DESC
+    </select>
+
+    <!-- 新增商品（入库） -->
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO book_goods(name, author, publisher, price, condition_grade, condition_desc,
+                               cover_image, category_id, stock, sales, status, description, tags, sale_rule, isbn, merchant_id)
+        VALUES(#{name}, #{author}, #{publisher}, #{price}, #{conditionGrade}, #{conditionDesc},
+               #{coverImage}, #{categoryId}, #{stock}, 0, #{status}, #{description}, #{tags}, #{saleRule}, #{isbn}, #{merchantId})
+    </insert>
+
+    <!-- 修改商品信息 -->
+    <update id="update">
+        UPDATE book_goods
+        <set>
+            <if test="name != null">name = #{name},</if>
+            <if test="author != null">author = #{author},</if>
+            <if test="publisher != null">publisher = #{publisher},</if>
+            <if test="price != null">price = #{price},</if>
+            <if test="conditionGrade != null">condition_grade = #{conditionGrade},</if>
+            <if test="conditionDesc != null">condition_desc = #{conditionDesc},</if>
+            <if test="coverImage != null">cover_image = #{coverImage},</if>
+            <if test="categoryId != null">category_id = #{categoryId},</if>
+            <if test="description != null">description = #{description},</if>
+            <if test="tags != null">tags = #{tags},</if>
+            <if test="saleRule != null">sale_rule = #{saleRule},</if>
+            <if test="isbn != null">isbn = #{isbn},</if>
+            <if test="status != null">status = #{status},</if>
+        </set>
+        WHERE id = #{id} AND is_deleted = 0
+    </update>
+
+    <!-- 条件扣减库存（防超卖核心：受影响行数 0 即库存不足） -->
+    <update id="deductStock">
+        UPDATE book_goods
+        SET stock = stock - #{count}, sales = sales + #{count}
+        WHERE id = #{id} AND is_deleted = 0 AND stock &gt;= #{count}
+    </update>
+
+    <!-- 回增库存 -->
+    <update id="increaseStock">
+        UPDATE book_goods
+        SET stock = stock + #{count}
+        WHERE id = #{id} AND is_deleted = 0
+    </update>
+
+    <!-- 销量回减（退货退款同步修正，下限 0 防负数） -->
+    <update id="decreaseSales">
+        UPDATE book_goods
+        SET sales = GREATEST(sales - #{count}, 0)
+        WHERE id = #{id} AND is_deleted = 0
+    </update>
+
+    <!-- 更新库存绝对值 -->
+    <update id="updateStock">
+        UPDATE book_goods
+        SET stock = #{stock}
+        WHERE id = #{id} AND is_deleted = 0
+    </update>
+
+    <!-- 更新上下架状态 -->
+    <update id="updateStatus">
+        UPDATE book_goods
+        SET status = #{status}
+        WHERE id = #{id} AND is_deleted = 0
+    </update>
+
+    <!-- 逻辑删除 -->
+    <update id="logicDelete">
+        UPDATE book_goods SET is_deleted = 1 WHERE id = #{id}
+    </update>
+</mapper>

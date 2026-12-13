@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<!-- ============================================================
+     模拟支付收银台（微信支付风格）
+     链路：创建支付单 -> 选择支付方式 -> 6位支付密码 -> 支付确认
+          -> 支付结果回调 -> 订单状态更新 -> 支付结果页
+     演示支付密码：123456
+     ============================================================ -->
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head><th:block th:replace="~{fragments :: head('收银台 · 卷卷书市')}" /></head>
+<body style="background:#F2F2F2">
+
+<header th:replace="~{fragments :: header}"></header>
+
+<main id="app" v-cloak style="max-width:420px;margin:0 auto;padding:0 12px">
+
+    <!-- ============ 收银台主面板 ============ -->
+    <div class="pay-panel" v-if="stage === 'checkout'">
+        <!-- 微信支付标题栏 -->
+        <div class="pay-header">
+            <span class="pay-wechat-logo"></span>
+            <span>微信支付</span>
+            <span class="pay-safe">微信安全支付</span>
+        </div>
+
+        <!-- 金额区 -->
+        <div class="pay-amount-box">
+            <div class="pay-merchant">卷卷书市 · 订单支付</div>
+            <div class="pay-amount">
+                <span class="pay-cny">¥</span>{{ amountText }}
+            </div>
+            <div class="pay-order-no">订单号：{{ pay.orderNo }}</div>
+        </div>
+
+        <!-- 支付方式选择 -->
+        <div class="pay-methods">
+            <div class="pay-method-title">支付方式</div>
+            <div class="pay-method" :class="{ active: payType === 'WECHAT' }" @click="payType = 'WECHAT'">
+                <span class="pay-method-icon wechat"></span>
+                <div class="pay-method-info">
+                    <b>微信支付</b>
+                    <span>推荐 · 零手续费</span>
+                </div>
+                <span class="pay-radio" :class="{ checked: payType === 'WECHAT' }"></span>
+            </div>
+            <div class="pay-method" :class="{ active: payType === 'BALANCE' }" @click="payType = 'BALANCE'">
+                <span class="pay-method-icon balance"></span>
+                <div class="pay-method-info">
+                    <b>余额支付</b>
+                    <span>账户余额（模拟）</span>
+                </div>
+                <span class="pay-radio" :class="{ checked: payType === 'BALANCE' }"></span>
+            </div>
+        </div>
+
+        <!-- 支付按钮 -->
+        <button class="pay-btn" @click="openPassword">立即支付 ¥{{ amountText }}</button>
+        <div class="pay-footer-tip">本次交易由「卷卷书市」提供安全保障 · 模拟支付环境</div>
+    </div>
+
+    <!-- ============ 支付中 ============ -->
+    <div class="pay-panel pay-result" v-else-if="stage === 'paying'">
+        <div class="pay-spinner"></div>
+        <div class="pay-result-title">支付处理中…</div>
+        <div class="pay-result-sub">正在确认支付结果，请勿关闭页面</div>
+    </div>
+
+    <!-- ============ 支付结果 ============ -->
+    <div class="pay-panel pay-result" v-else-if="stage === 'success'">
+        <!-- 成功对勾动画 -->
+        <div class="pay-success-icon">
+            <svg viewBox="0 0 52 52" width="72" height="72">
+                <circle cx="26" cy="26" r="24" fill="none" stroke="#07C160" stroke-width="2.5"
+                        class="pay-check-circle"/>
+                <path fill="none" stroke="#07C160" stroke-width="3.5" stroke-linecap="round"
+                      stroke-linejoin="round" d="M14 27 l8 8 l16 -17" class="pay-check-mark"/>
+            </svg>
+        </div>
+        <div class="pay-result-title" style="color:#07C160">支付成功</div>
+        <div class="pay-result-amount">¥{{ amountText }}</div>
+        <div class="pay-result-sub">{{ payTypeText }} · 订单状态已更新为「已支付」</div>
+        <div class="pay-result-row">支付单号：{{ pay.payNo }}</div>
+        <div class="pay-result-row">回调通知：已接收 {{ pay.notifyCount }} 次（幂等处理）</div>
+        <button class="pay-btn" @click="finish">完成</button>
+    </div>
+
+    <!-- ============ 信息提示（如订单已支付） ============ -->
+    <div class="pay-panel pay-result" v-else-if="stage === 'info'">
+        <div class="pay-success-icon"></div>
+        <div class="pay-result-title">温馨提示</div>
+        <div class="pay-result-sub">{{ failReason }}</div>
+        <button class="pay-btn" @click="goOrders">查看订单</button>
+    </div>
+
+    <!-- ============ 支付失败 ============ -->
+    <div class="pay-panel pay-result" v-else-if="stage === 'failed'">
+        <div class="pay-fail-icon">✕</div>
+        <div class="pay-result-title" style="color:#FA5151">支付失败</div>
+        <div class="pay-result-sub">{{ failReason }}</div>
+        <button class="pay-btn" @click="stage = 'checkout'">重新支付</button>
+    </div>
+
+    <!-- ============ 支付密码弹层（微信风格） ============ -->
+    <div class="pay-password-mask" v-if="passwordVisible">
+        <div class="pay-password-panel">
+            <!-- 弹层头 -->
+            <div class="pp-header">
+                <span class="pp-close" @click="closePassword">✕</span>
+                <b>请输入支付密码</b>
+                <span class="pp-safe">安全键盘</span>
+            </div>
+            <!-- 商户与金额 -->
+            <div class="pp-merchant">卷卷书市 · 订单支付</div>
+            <div class="pp-amount"><span class="pp-cny">¥</span>{{ amountText }}</div>
+            <!-- 6 位密码格 -->
+            <div class="pp-boxes">
+                <div class="pp-box" v-for="i in 6" :key="i" :class="{ filled: password.length >= i }">
+                    <span v-if="password.length >= i">●</span>
+                </div>
+            </div>
+            <div class="pp-error" v-if="passwordError">{{ passwordError }}</div>
+            <a class="pp-forget" href="javascript:void(0)">忘记密码？</a>
+            <!-- 自绘数字键盘 -->
+            <div class="pp-keyboard">
+                <button class="pp-key" v-for="k in keys" :key="k"
+                        @click="pressKey(k)">{{ k }}</button>
+                <button class="pp-key pp-key-blank" disabled></button>
+                <button class="pp-key" @click="pressKey('0')">0</button>
+                <button class="pp-key pp-key-del" @click="pressKey('DEL')">⌫</button>
+            </div>
+        </div>
+    </div>
+
+    <toast-host></toast-host>
+</main>
+
+<script th:inline="javascript">
+    window.APP_BOOTSTRAP = {
+        loggedIn: true,
+        pageData: { orderId: /*[[${orderId}]]*/ 0 }
+    };
+</script>
+<div th:replace="~{fragments :: scripts-base}"></div>
+<script type="module" th:src="@{/js/app/pay.js}"></script>
+
+</body>
+</html>

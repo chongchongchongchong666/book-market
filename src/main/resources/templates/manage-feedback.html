@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<!-- ============================================================
+     反馈审批台（管理端）：ADMIN / MERCHANT / FINANCE 三类管理员共用
+     功能：全量反馈列表 + 状态/分类/关键字筛选 + 审批通过/驳回
+          + 操作日志追溯 + 待办统计
+     状态机：PENDING待审批 → APPROVED审批通过 / REJECTED审批驳回
+     数据权限：普通用户无权访问（拦截器鉴权），用户侧仅能看本人反馈
+     ============================================================ -->
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head><th:block th:replace="~{fragments :: head-full('反馈审批台 · 卷卷书市')}" /></head>
+<body data-page="manage-feedback">
+
+<header th:replace="~{fragments :: header}"></header>
+
+<main class="container" id="app" v-cloak>
+    <div class="section-head fade-up" style="margin-top:30px">
+        <h2 class="section-title"><span class="bar"></span>反馈审批台</h2>
+        <span class="section-sub">全量用户反馈 · 审批通过/驳回 · 操作日志可追溯 · 结果自动通知用户</span>
+    </div>
+
+    <!-- 待办统计卡 -->
+    <div class="fb-stats fade-up">
+        <div class="fb-stat">
+            <div class="fb-stat-num warn">{{ pendingCount }}</div>
+            <div class="fb-stat-label">待审批反馈</div>
+        </div>
+        <div class="fb-stat">
+            <div class="fb-stat-num">{{ total }}</div>
+            <div class="fb-stat-label">筛选结果总数</div>
+        </div>
+        <div class="fb-stat">
+            <div class="fb-stat-num">{{ totalPages }}</div>
+            <div class="fb-stat-label">总页数</div>
+        </div>
+    </div>
+
+    <!-- 筛选栏 -->
+    <div class="card fade-up fb-filter">
+        <el-select v-model="query.status" placeholder="审批状态" clearable style="width:130px" @change="reload">
+            <el-option label="待审批" value="PENDING"></el-option>
+            <el-option label="审批通过" value="APPROVED"></el-option>
+            <el-option label="审批驳回" value="REJECTED"></el-option>
+        </el-select>
+        <el-select v-model="query.category" placeholder="分类" clearable style="width:130px" @change="reload">
+            <el-option v-for="c in categories" :key="c.value" :label="c.label" :value="c.value"></el-option>
+        </el-select>
+        <el-input v-model="query.keyword" placeholder="搜索反馈内容 / 联系方式" clearable style="width:240px"
+                  @keyup.enter="reload" @clear="reload"></el-input>
+        <el-button type="primary" @click="reload">查询</el-button>
+    </div>
+
+    <!-- 反馈列表 -->
+    <div class="card fade-up" style="padding:20px 22px">
+        <table class="table" v-if="list.length">
+            <thead>
+            <tr>
+                <th style="width:120px">反馈时间</th>
+                <th style="width:90px">分类</th>
+                <th>反馈内容</th>
+                <th style="width:110px">联系方式</th>
+                <th style="width:90px">审批状态</th>
+                <th style="width:200px">操作</th>
+            </tr>
+            </thead>
+            <tbody>
+            <tr v-for="f in list" :key="f.id">
+                <td class="fb-time">{{ fmtTime(f.createTime) }}</td>
+                <td><el-tag size="small" type="info">{{ f.categoryText }}</el-tag></td>
+                <td>
+                    <div class="fb-content">{{ f.content }}</div>
+                    <!-- 已审批时展示审批意见与审批人 -->
+                    <div class="fb-reply" v-if="f.reply">
+                        <b>{{ f.replyUserName || '管理员' }} {{ f.status === 'REJECTED' ? '驳回理由' : '审批意见' }}：</b>{{ f.reply }}
+                        <span class="fb-time" v-if="f.replyTime">（{{ fmtTime(f.replyTime) }}）</span>
+                    </div>
+                </td>
+                <td class="fb-time">{{ f.contact || '—' }}</td>
+                <td><el-tag size="small" :type="statusType(f)">{{ f.statusText }}</el-tag></td>
+                <td>
+                    <!-- 待审批：通过/驳回按钮；已审批：仅日志追溯 -->
+                    <template v-if="f.status === 'PENDING'">
+                        <el-button size="small" type="success" @click="openApprove(f, 'APPROVE')">通过</el-button>
+                        <el-button size="small" type="danger" @click="openApprove(f, 'REJECT')">驳回</el-button>
+                    </template>
+                    <el-button size="small" plain @click="openLogs(f)">日志</el-button>
+                </td>
+            </tr>
+            </tbody>
+        </table>
+        <empty-tip v-else text="暂无符合条件的反馈"></empty-tip>
+
+        <!-- 分页 -->
+        <pager :page="page" :total-pages="totalPages" @change="goPage" v-if="totalPages > 1"></pager>
+    </div>
+
+    <!-- 审批对话框（通过/驳回共用） -->
+    <el-dialog v-model="approveVisible"
+               :title="(approveMode === 'APPROVE' ? '审批通过' : '审批驳回') + ' · 反馈 #' + (current ? current.id : '')"
+               width="520px">
+        <div class="fb-reply-origin" v-if="current">
+            <div class="fb-time">{{ fmtTime(current.createTime) }} · {{ current.categoryText }} · {{ current.statusText }}</div>
+            <div class="fb-content">{{ current.content }}</div>
+            <div class="fb-time" v-if="current.contact">联系方式：{{ current.contact }}</div>
+        </div>
+        <el-input type="textarea" v-model="comment" :rows="4" maxlength="500"
+                  :placeholder="approveMode === 'APPROVE'
+                      ? '请输入通过意见（1~500 字），审批结果将通过站内消息通知反馈用户'
+                      : '请输入驳回理由（1~500 字），驳回结果将通过站内消息通知反馈用户'"></el-input>
+        <template #footer>
+            <el-button @click="approveVisible = false">取消</el-button>
+            <el-button :type="approveMode === 'APPROVE' ? 'success' : 'danger'"
+                       :loading="submitting" @click="submitApprove">
+                {{ submitting ? '提交中…' : (approveMode === 'APPROVE' ? '确认通过' : '确认驳回') }}
+            </el-button>
+        </template>
+    </el-dialog>
+
+    <!-- 操作日志对话框（提交/审批全链路追溯） -->
+    <el-dialog v-model="logsVisible" title="操作日志（全链路追溯）" width="560px">
+        <div v-if="logsLoading" class="fb-time">日志加载中…</div>
+        <template v-else-if="logs.length">
+            <div class="fb-log" v-for="l in logs" :key="l.id">
+                <div class="fb-log-head">
+                    <el-tag size="small"
+                            :type="l.action === 'APPROVE' ? 'success' : (l.action === 'REJECT' ? 'danger' : 'info')">
+                        {{ l.actionText }}
+                    </el-tag>
+                    <span class="fb-time">{{ fmtTime(l.createTime) }}</span>
+                </div>
+                <div class="fb-log-body">
+                    <span v-if="l.operatorName"><b>{{ l.operatorName }}</b></span>
+                    <span v-else-if="l.operatorId">用户 #{{ l.operatorId }}</span>
+                    <span v-if="l.detail">：{{ l.detail }}</span>
+                </div>
+            </div>
+        </template>
+        <empty-tip v-else text="暂无操作记录"></empty-tip>
+    </el-dialog>
+
+    <toast-host></toast-host>
+</main>
+
+<footer th:replace="~{fragments :: footer}"></footer>
+
+<script th:inline="javascript">
+    window.APP_BOOTSTRAP = {
+        loggedIn: true,
+        pageData: {
+            pendingCount: /*[[${pendingCount}]]*/ 0,
+            adminName: /*[[${adminName}]]*/ '',
+            cartCount: /*[[${cartCount}]]*/ 0
+        }
+    };
+</script>
+<div th:replace="~{fragments :: scripts}"></div>
+<script type="module" th:src="@{/js/app/manage-feedback.js}"></script>
+
+<style>
+    /* 待办统计卡 */
+    .fb-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin: 20px 0; }
+    .fb-stat {
+        background: var(--card, #fff); border: 1px solid var(--line); border-radius: 12px;
+        padding: 18px 22px; text-align: center;
+    }
+    .fb-stat-num { font-family: var(--font-serif); font-size: 28px; font-weight: 700; color: var(--brand-ink, #8a4a2b); }
+    .fb-stat-num.warn { color: var(--danger, #c0392b); }
+    .fb-stat-label { color: var(--ink-3); font-size: 12.5px; margin-top: 4px; }
+    /* 筛选栏 */
+    .fb-filter { display: flex; gap: 10px; flex-wrap: wrap; padding: 16px 18px; margin-bottom: 18px; }
+    /* 列表内容 */
+    .fb-time { color: var(--ink-3); font-size: 12px; }
+    .fb-content { color: var(--ink-2); font-size: 13px; line-height: 1.8; }
+    .fb-reply {
+        margin-top: 8px; padding: 8px 12px; border-left: 2px solid var(--green, #2e7d32);
+        color: var(--ink-2); font-size: 12.5px; line-height: 1.8;
+    }
+    /* 审批对话框内的原始反馈 */
+    .fb-reply-origin {
+        padding: 12px 14px; background: var(--brand-soft, #faf3ec); border-radius: 8px; margin-bottom: 14px;
+    }
+    .fb-reply-origin .fb-content { margin-top: 6px; }
+    /* 操作日志 */
+    .fb-log {
+        padding: 10px 12px; border-left: 2px solid var(--line);
+        margin-bottom: 8px;
+    }
+    .fb-log-head { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
+    .fb-log-body { color: var(--ink-2); font-size: 12.5px; line-height: 1.8; }
+</style>
+
+</body>
+</html>

@@ -1,0 +1,15 @@
+﻿<svg xmlns="http://www.w3.org/2000/svg" width="200" height="280" viewBox="0 0 200 280">
+  <defs>
+    <linearGradient id="g6" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1A1A24"/>
+      <stop offset="100%" stop-color="#B33A3A"/>
+    </linearGradient>
+  </defs>
+  <rect width="200" height="280" fill="url(#g6)"/>
+  <rect x="14" y="14" width="172" height="252" fill="none" stroke="rgba(255,255,255,0.35)" stroke-width="1.5"/>
+  <rect x="0" y="0" width="12" height="280" fill="rgba(0,0,0,0.28)"/>
+  <text x="108" y="130" text-anchor="middle" fill="#ffffff" font-size="26" font-weight="bold" font-family="'Microsoft YaHei','PingFang SC',sans-serif">三体</text>
+  <text x="108" y="168" text-anchor="middle" fill="rgba(255,255,255,0.82)" font-size="13" font-family="'Microsoft YaHei','PingFang SC',sans-serif">刘慈欣</text>
+  <line x1="60" y1="196" x2="156" y2="196" stroke="rgba(255,255,255,0.5)" stroke-width="1"/>
+  <text x="108" y="226" text-anchor="middle" fill="rgba(255,255,255,0.6)" font-size="10" letter-spacing="4" font-family="sans-serif">SECOND-HAND BOOKS</text>
+</svg>

@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<!-- ============================================================
+     商品详情页 v2：图文双栏 + 价格焦点区 + 数量步进 + 加购/立即购买
+     ============================================================ -->
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head><th:block th:replace="~{fragments :: head-full(${goods.name} + ' · 卷卷书市')}" /></head>
+<body>
+
+<header th:replace="~{fragments :: header}"></header>
+
+<main class="container" id="app" v-cloak>
+    <div class="detail-wrap">
+        <!-- 封面 -->
+        <div class="fade-up">
+            <img class="detail-cover" :src="goods.coverImage" :alt="goods.name">
+        </div>
+
+        <!-- 信息面板 -->
+        <div class="detail-panel fade-up d1">
+            <h1 class="detail-title">{{ goods.name }}</h1>
+
+            <!-- 价格焦点区 -->
+            <div class="detail-price-box">
+                <span class="price"><span class="unit">¥</span>{{ money(goods.price) }}</span>
+                <span style="color:var(--ink-3);font-size:12.5px">后端核算价 · 明码标价</span>
+            </div>
+
+            <!-- 规格表（Editorial spec sheet）：重线开节 + 键值发行 + 数字 tabular -->
+            <div class="spec-sheet">
+                <div class="spec-row">
+                    <span class="spec-k">成色</span>
+                    <span class="spec-v"><grade-tag :grade="goods.conditionGrade"></grade-tag></span>
+                </div>
+                <div class="spec-row">
+                    <span class="spec-k">作者</span><span class="spec-v">{{ goods.author }}</span>
+                </div>
+                <div class="spec-row">
+                    <span class="spec-k">出版社</span><span class="spec-v">{{ goods.publisher }}</span>
+                </div>
+                <div class="spec-row" v-if="goods.isbn">
+                    <span class="spec-k">ISBN</span><span class="spec-v num">{{ goods.isbn }}</span>
+                </div>
+                <div class="spec-row">
+                    <span class="spec-k">分类</span><span class="spec-v">{{ goods.categoryName }}</span>
+                </div>
+                <div class="spec-row">
+                    <span class="spec-k">成色描述</span><span class="spec-v">{{ goods.conditionDesc }}</span>
+                </div>
+                <div class="spec-row">
+                    <span class="spec-k">库存</span>
+                    <span class="spec-v num" :style="goods.stock > 0 ? '' : 'color:var(--danger)'">
+                        {{ goods.stock > 0 ? goods.stock + ' 本' : '已售罄' }}
+                    </span>
+                </div>
+                <div class="spec-row">
+                    <span class="spec-k">已售</span><span class="spec-v num">{{ goods.sales }} 本</span>
+                </div>
+                <div class="spec-row">
+                    <span class="spec-k">商家</span><span class="spec-v">{{ goods.merchantName }}</span>
+                </div>
+                <div class="spec-row" v-if="goods.description">
+                    <span class="spec-k">简介</span><span class="spec-v">{{ goods.description }}</span>
+                </div>
+            </div>
+
+            <!-- 购买操作区 -->
+            <div class="detail-actions">
+                <qty-stepper v-model="count" :min="1" :max="Math.max(goods.stock, 1)"
+                             @change="onCountChange"></qty-stepper>
+                <el-button type="primary" size="large" :disabled="goods.stock === 0" @click="addCart">
+                    加入购物车
+                </el-button>
+                <el-button type="success" size="large" :disabled="goods.stock === 0" @click="buyNow">
+                    立即购买
+                </el-button>
+                <!-- 图书预览入口（有预览文档时展示） -->
+                <a class="btn btn-ghost" v-if="ebook" :href="'/preview/' + goods.id">
+                    立即预览
+                </a>
+                <!-- 收藏按钮（登录用户，收藏/取消一键切换） -->
+                <el-button v-if="$boot.loggedIn" :type="favorited ? 'warning' : 'default'"
+                           size="large" :loading="favLoading" @click="toggleFavorite">
+                    {{ favorited ? '已收藏' : '收藏' }}
+                </el-button>
+            </div>
+
+            <!-- 购买须知 -->
+            <div class="detail-note">
+                <span></span>
+                <span v-if="goods.stock === 0">该商品已售罄，看看别的书吧～</span>
+                <span v-else>加入购物车后可与其他商品一起批量结算；未登录时暂存本地，登录后自动同步。下单金额由后端统一计算。</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- ============ 书评区（拓展功能：书评与评分） ============ -->
+    <section class="card fade-up d2" style="margin-top:30px;padding:26px 30px">
+        <!-- 书评区头部：评分概览 -->
+        <div class="review-head">
+            <h2 class="section-title" style="margin:0"><span class="bar"></span>读者书评</h2>
+            <div class="review-overview">
+                <span class="review-avg">{{ Number(reviewStats.avgRating).toFixed(1) }}</span>
+                <span class="review-stars">{{ starText(reviewStats.avgRating) }}</span>
+                <span class="review-count">共 {{ reviewStats.count }} 条评价</span>
+            </div>
+        </div>
+
+        <!-- 发表书评 -->
+        <div class="review-form" v-if="$boot.loggedIn && !myReviewed">
+            <div class="review-form-row">
+                <label style="color:var(--ink-2);font-size:13px;font-weight:600">我的评分</label>
+                <!-- 星级选择器（点击选星） -->
+                <div class="star-picker">
+                    <span v-for="s in 5" :key="s" :class="{ on: s <= reviewForm.rating }"
+                          @click="setRating(s)">★</span>
+                    <span class="star-picker-text">{{ reviewForm.rating }} 星</span>
+                </div>
+            </div>
+            <el-input type="textarea" v-model="reviewForm.content" :rows="3" maxlength="500"
+                      placeholder="说说这本书的品相、内容或购买体验（5~500 字）"></el-input>
+            <div style="display:flex;align-items:center;gap:12px;margin-top:10px">
+                <el-button type="primary" size="small" :disabled="reviewSending" @click="submitReview">
+                    {{ reviewSending ? '提交中…' : '发表评价' }}
+                </el-button>
+                <span class="form-hint">每本书每人限评一次</span>
+            </div>
+        </div>
+
+        <!-- 已评价 / 未登录提示 -->
+        <div class="review-tip" v-else-if="$boot.loggedIn && myReviewed">
+            您已评价过本书，感谢您的分享
+        </div>
+        <div class="review-tip" v-else>
+            <a href="/login" style="color:var(--brand);font-weight:600">登录</a> 后即可发表书评
+        </div>
+
+        <!-- 书评列表 -->
+        <div class="review-list" v-if="reviews.length">
+            <div class="review-item" v-for="r in reviews" :key="r.id">
+                <div class="review-item-head">
+                    <span class="review-user">{{ r.nickname }}</span>
+                    <span class="review-item-stars">{{ starText(r.rating) }}</span>
+                    <span class="review-time">{{ fmtTime(r.createTime) }}</span>
+                </div>
+                <p class="review-content">{{ r.content }}</p>
+            </div>
+            <el-button plain size="small" v-if="!reviewFinished" @click="loadMoreReviews"
+                       style="margin-top:14px">加载更多评价</el-button>
+        </div>
+        <empty-tip v-else text="还没有书评，来做第一个评价的人吧"></empty-tip>
+    </section>
+
+    <toast-host></toast-host>
+</main>
+
+<footer th:replace="~{fragments :: footer}"></footer>
+
+<script th:inline="javascript">
+    window.APP_BOOTSTRAP = {
+        loggedIn: /*[[${session.LOGIN_USER != null}]]*/ false,
+        pageData: {
+            goods: /*[[${goods}]]*/ {},
+            ebook: /*[[${ebook}]]*/ null,
+            cartCount: /*[[${cartCount}]]*/ 0
+        }
+    };
+</script>
+<div th:replace="~{fragments :: scripts}"></div>
+<script type="module" th:src="@{/js/app/detail.js}"></script>
+
+</body>
+</html>

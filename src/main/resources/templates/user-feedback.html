@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<!-- ============================================================
+     意见反馈页 v1：提交反馈表单（10~500 字 + 字数统计）
+                   + 我的反馈列表（状态标签 + 管理员回复）
+     数据来源：服务端注入 feedbacks，提交后走 /user/feedback/api/*
+     ============================================================ -->
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head><th:block th:replace="~{fragments :: head-full('意见反馈 · 卷卷书市')}" /></head>
+<body data-page="feedback">
+
+<header th:replace="~{fragments :: header}"></header>
+
+<main class="container" id="app" v-cloak>
+    <!-- 页内二级导航（当前页高亮） -->
+    <nav class="card us-nav fade-up">
+        <a v-for="n in navs" :key="n.key" :href="n.href"
+           class="us-nav-item" :class="{ active: n.key === activePage }">{{ n.label }}</a>
+    </nav>
+
+    <div class="section-head fade-up">
+        <h2 class="section-title"><span class="bar"></span>意见反馈</h2>
+        <span class="section-sub">你的建议是我们改进的动力</span>
+    </div>
+
+    <div class="us-two-col">
+        <!-- 提交反馈表单 -->
+        <section class="card fade-up">
+            <h3 class="us-card-title">提交反馈</h3>
+            <!-- 反馈分类（功能建议/问题反馈/商品问题/服务体验/其他） -->
+            <div class="form-item">
+                <label>反馈分类<span class="req">*</span></label>
+                <el-select v-model="form.category" style="width:100%">
+                    <el-option v-for="c in categories" :key="c.value" :label="c.label" :value="c.value"></el-option>
+                </el-select>
+            </div>
+            <div class="form-item">
+                <label>反馈内容<span class="req">*</span></label>
+                <el-input type="textarea" v-model="form.content" :rows="6" maxlength="500"
+                          placeholder="请描述你的问题或建议（10~500 个字符）"></el-input>
+                <!-- 字数统计：少于 10 字标红提示 -->
+                <div class="form-hint" :style="contentLen < 10 ? 'color:var(--danger)' : ''">
+                    {{ contentLen }} / 500 字（至少 10 字）
+                </div>
+            </div>
+            <div class="form-item">
+                <label>联系方式</label>
+                <el-input v-model="form.contact" placeholder="手机号 / 邮箱等，方便我们回复你（选填）" maxlength="50"></el-input>
+            </div>
+            <!-- 提交按钮（防连点：提交中禁用并显示 loading） -->
+            <el-button type="primary" :loading="submitting" @click="submit">
+                {{ submitting ? '提交中…' : '提交反馈' }}
+            </el-button>
+            <!-- 数据权限提示：反馈仅本人与管理员可见 -->
+            <div class="form-hint">反馈仅本人与管理员可见，提交后管理员会在消息中心收到提醒</div>
+        </section>
+
+        <!-- 我的反馈列表 -->
+        <section class="card fade-up">
+            <h3 class="us-card-title">我的反馈</h3>
+            <div class="us-fb-list" v-if="feedbacks.length">
+                <div class="us-fb" v-for="f in feedbacks" :key="f.id">
+                    <div class="us-fb-head">
+                        <span class="us-fb-time">{{ fmtTime(f.createTime) }}</span>
+                        <!-- 分类标签 -->
+                        <el-tag size="small" type="info">{{ f.categoryText }}</el-tag>
+                        <!-- 状态标签：待审批 / 审批通过 / 审批驳回 -->
+                        <el-tag size="small" :type="statusType(f)">{{ f.statusText }}</el-tag>
+                    </div>
+                    <div class="us-fb-content">{{ f.content }}</div>
+                    <div class="us-fb-contact" v-if="f.contact">联系方式：{{ f.contact }}</div>
+                    <!-- 审批结果展示（审批意见/驳回理由 + 审批人与审批时间） -->
+                    <div class="us-fb-reply" v-if="f.reply">
+                        <b>{{ f.replyUserName || '管理员' }} {{ f.status === 'REJECTED' ? '驳回理由' : '审批意见' }}：</b>{{ f.reply }}
+                        <div class="us-fb-time" v-if="f.replyTime">审批时间：{{ fmtTime(f.replyTime) }}</div>
+                    </div>
+                </div>
+            </div>
+            <!-- 空态 -->
+            <empty-tip text="暂无反馈记录，欢迎提交你的宝贵建议" v-if="!feedbacks.length"></empty-tip>
+        </section>
+    </div>
+
+    <toast-host></toast-host>
+</main>
+
+<footer th:replace="~{fragments :: footer}"></footer>
+
+<script th:inline="javascript">
+    window.APP_BOOTSTRAP = {
+        loggedIn: true,
+        pageData: {
+            feedbacks: /*[[${feedbacks}]]*/ [],
+            cartCount: /*[[${cartCount}]]*/ 0
+        }
+    };
+</script>
+<div th:replace="~{fragments :: scripts}"></div>
+<script type="module" th:src="@{/js/app/user-space.js}"></script>
+
+<style>
+    /* 反馈列表 */
+    .us-fb-list { display: flex; flex-direction: column; gap: 14px; }
+    .us-fb { padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+    .us-fb:last-child { border-bottom: none; padding-bottom: 0; }
+    .us-fb-head { display: flex; align-items: center; gap: 10px; }
+    .us-fb-time { color: var(--ink-3); font-size: 12px; }
+    .us-fb-content { color: var(--ink-2); font-size: 13.5px; line-height: 1.9; margin: 8px 0; }
+    .us-fb-contact { color: var(--ink-3); font-size: 12px; }
+    /* 管理员回复块 */
+    .us-fb-reply {
+        margin-top: 10px; padding: 11px 14px; border-radius: 0;
+        background: none; border-left: 2px solid var(--green);
+        color: var(--ink-2); font-size: 12.5px; line-height: 1.9;
+    }
+</style>
+
+</body>
+</html>

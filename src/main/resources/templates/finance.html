@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<!-- ============================================================
+     流水数据看板 · 流水管理员（FINANCE）专属
+     能力：按日销售统计 / 周期销量最高最低书籍（含ISBN）
+          / 五维度雷达图（时间范围切换）/ 退货退款审核
+          / 统计报表 Excel 导出
+     权限：仅流水管理员可访问（普通管理员/用户 403 拦截）
+     ============================================================ -->
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head><th:block th:replace="~{fragments :: head-full('流水数据看板 · 卷卷书市')}" /></head>
+<body>
+
+<header th:replace="~{fragments :: header}"></header>
+
+<main class="container" id="app" v-cloak>
+    <!-- 页面标题 -->
+    <div class="section-head fade-up" style="margin-top:30px">
+        <h2 class="section-title"><span class="bar"></span>流水数据看板</h2>
+        <span class="section-sub">流水管理员专属 · 数据与订单流水/库存/退款记录实时联动（误差率 0）</span>
+    </div>
+
+    <!-- ============ 周期切换 + 导出 ============ -->
+    <div class="card fade-up d1" style="padding:16px 20px;display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+        <span style="font-weight:700">统计周期：</span>
+        <el-button size="small" :type="preset === 'day' ? 'primary' : 'default'" :plain="preset !== 'day'" @click="setPreset('day')">今日</el-button>
+        <el-button size="small" :type="preset === 'week' ? 'primary' : 'default'" :plain="preset !== 'week'" @click="setPreset('week')">近 7 天</el-button>
+        <el-button size="small" :type="preset === 'month' ? 'primary' : 'default'" :plain="preset !== 'month'" @click="setPreset('month')">近 30 天</el-button>
+        <el-input type="date" v-model="start" style="width:150px" @change="loadAll"></el-input>
+        <span>至</span>
+        <el-input type="date" v-model="end" style="width:150px" @change="loadAll"></el-input>
+        <el-button type="primary" size="small" style="margin-left:auto" @click="exportExcel">导出 Excel 报表</el-button>
+    </div>
+
+    <!-- ============ 雷达图 + 原始指标 ============ -->
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px">
+        <!-- 五维度雷达图 -->
+        <div class="card fade-up d2" style="padding:20px">
+            <h3 style="font-family:var(--font-serif);font-size:17px;font-weight:700;margin-bottom:4px">
+                平台运营雷达图（五维度）
+            </h3>
+            <p style="color:var(--ink-3);font-size:11.5px">
+                标签为真实业务值；图形半径为 0~100 运营健康度得分（退货率按反向计分，越高越好）
+            </p>
+            <div style="display:flex;justify-content:center;padding:10px 0">
+                <!-- SVG 雷达图（纯前端渲染，无第三方图表依赖） -->
+                <svg width="320" height="300" viewBox="0 0 320 300">
+                    <!-- 网格（3 层五边形） -->
+                    <polygon v-for="ring in [0.33, 0.66, 1]" :key="ring"
+                             :points="ringPoints(ring)" fill="none" stroke="#E4D9C8" stroke-width="1"></polygon>
+                    <!-- 轴线 -->
+                    <line v-for="(d, i) in radar.dims" :key="'axis' + i"
+                          :x1="cx" :y1="cy" :x2="vertex(i, 1).x" :y2="vertex(i, 1).y"
+                          stroke="#E4D9C8" stroke-width="1"></line>
+                    <!-- 数据多边形 -->
+                    <polygon :points="dataPoints" fill="rgba(194,84,45,0.22)" stroke="var(--brand)" stroke-width="2"></polygon>
+                    <!-- 数据点 -->
+                    <circle v-for="(d, i) in radar.dims" :key="'pt' + i"
+                            :cx="vertex(i, d.value / 100).x" :cy="vertex(i, d.value / 100).y"
+                            r="4" fill="var(--brand)"></circle>
+                    <!-- 维度标签（真实业务值，与周期原始指标卡片口径一致） -->
+                    <text v-for="(d, i) in radar.dims" :key="'lb' + i"
+                          :x="vertex(i, 1.22).x" :y="vertex(i, 1.22).y"
+                          text-anchor="middle" font-size="11" fill="#5C5142">
+                        {{ d.name }} {{ d.display }}
+                    </text>
+                </svg>
+            </div>
+        </div>
+        <!-- 原始指标卡 -->
+        <div class="card fade-up d3" style="padding:20px">
+            <h3 style="font-family:var(--font-serif);font-size:17px;font-weight:700;margin-bottom:14px">周期原始指标</h3>
+            <div class="stat-grid">
+                <div class="stat-item"><div class="stat-value">¥{{ money(radar.raw.salesAmount) }}</div><div class="stat-label">实际销售金额</div></div>
+                <div class="stat-item"><div class="stat-value">{{ radar.raw.orderCount }}</div><div class="stat-label">订单总量</div></div>
+                <div class="stat-item"><div class="stat-value">{{ radar.raw.repeatRate }}%</div><div class="stat-label">用户复购率（{{ radar.raw.repeatUserCount }}/{{ radar.raw.userCount }} 人）</div></div>
+                <div class="stat-item"><div class="stat-value">{{ radar.raw.salesQty }} / {{ radar.raw.totalStock }}</div><div class="stat-label">销量 / 在售库存（周转）</div></div>
+                <div class="stat-item"><div class="stat-value">{{ radar.raw.returnRate }}%</div><div class="stat-label">退货率（{{ radar.raw.returnCount }} 单）</div></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ============ 每日销售统计 ============ -->
+    <div class="card fade-up" style="padding:20px 22px;margin-top:16px">
+        <h3 style="font-family:var(--font-serif);font-size:18px;font-weight:700;margin-bottom:14px">每日销售数据</h3>
+        <div style="overflow-x:auto" v-if="daily.length">
+            <table class="table">
+                <thead>
+                <tr><th>日期</th><th class="num">订单总量</th><th class="num">实际销售金额</th><th class="num">已完成订单数</th><th class="num">退货退款订单数</th></tr>
+                </thead>
+                <tbody>
+                <tr v-for="d in daily" :key="d.statDate">
+                    <td style="white-space:nowrap">{{ fmtDate(d.statDate) }}</td>
+                    <td class="num">{{ d.orderCount }}</td>
+                    <td class="num" style="color:var(--brand);font-weight:700">¥{{ money(d.salesAmount) }}</td>
+                    <td class="num">{{ d.completedCount }}</td>
+                    <td class="num">
+                        <el-tag size="small" :type="Number(d.returnCount) > 0 ? 'danger' : 'info'">{{ d.returnCount }}</el-tag>
+                    </td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+        <empty-tip v-else text="该周期内暂无订单流水数据"></empty-tip>
+    </div>
+
+    <!-- ============ 销量最高 / 最低书籍 ============ -->
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px">
+        <div class="card fade-up" style="padding:20px">
+            <h3 style="font-family:var(--font-serif);font-size:17px;font-weight:700;margin-bottom:12px">销量最高书籍</h3>
+            <table class="table" v-if="rank.top.length">
+                <thead><tr><th>书名</th><th>ISBN</th><th class="num">销量</th><th class="num">销售额</th></tr></thead>
+                <tbody>
+                <tr v-for="b in rank.top" :key="b.name">
+                    <td style="font-weight:600">{{ b.name }}</td>
+                    <td style="font-size:11.5px;color:var(--ink-3)">{{ b.isbn || '—' }}</td>
+                    <td class="num" style="color:var(--brand);font-weight:700">{{ b.saleCount }}</td>
+                    <td class="num">¥{{ money(b.saleAmount) }}</td>
+                </tr>
+                </tbody>
+            </table>
+            <empty-tip v-else text="该周期内暂无销售数据"></empty-tip>
+        </div>
+        <div class="card fade-up d1" style="padding:20px">
+            <h3 style="font-family:var(--font-serif);font-size:17px;font-weight:700;margin-bottom:12px">销量最低书籍（有成交）</h3>
+            <table class="table" v-if="rank.bottom.length">
+                <thead><tr><th>书名</th><th>ISBN</th><th class="num">销量</th><th class="num">销售额</th></tr></thead>
+                <tbody>
+                <tr v-for="b in rank.bottom" :key="b.name">
+                    <td style="font-weight:600">{{ b.name }}</td>
+                    <td style="font-size:11.5px;color:var(--ink-3)">{{ b.isbn || '—' }}</td>
+                    <td class="num">{{ b.saleCount }}</td>
+                    <td class="num">¥{{ money(b.saleAmount) }}</td>
+                </tr>
+                </tbody>
+            </table>
+            <empty-tip v-else text="该周期内暂无销售数据"></empty-tip>
+        </div>
+    </div>
+
+    <!-- ============ 用户购买明细（按用户拆分查询与导出） ============ -->
+    <div class="card fade-up" style="padding:20px 22px;margin-top:16px">
+        <div style="display:flex;align-items:center;gap:12px;margin-bottom:14px;flex-wrap:wrap">
+            <h3 style="font-family:var(--font-serif);font-size:18px;font-weight:700">用户购买明细</h3>
+            <el-tag type="info" size="small">按用户拆分导出 · 每位用户独立明细表</el-tag>
+            <el-button type="primary" size="small" style="margin-left:auto" @click="exportAllUsers">
+                导出全部用户明细（ZIP · 每人一份）
+            </el-button>
+        </div>
+        <div style="overflow-x:auto" v-if="purchaseUsers.length">
+            <table class="table">
+                <thead>
+                <tr><th>用户姓名</th><th>联系电话</th><th>收货地址</th><th class="num">订单数</th><th class="num">消费总额</th><th style="min-width:200px">操作</th></tr>
+                </thead>
+                <tbody>
+                <template v-for="u in purchaseUsers" :key="u.userId">
+                    <tr>
+                        <td style="font-weight:700">{{ u.userName }}</td>
+                        <td>{{ u.userPhone }}</td>
+                        <td style="max-width:220px">{{ u.userAddress }}</td>
+                        <td class="num">{{ u.orderCount }} 单</td>
+                        <td class="num" style="color:var(--brand);font-weight:700">¥{{ money(u.totalAmount) }}</td>
+                        <td>
+                            <el-button plain size="small" @click="toggleUser(u)">
+                                {{ expandedUserId === u.userId ? '收起明细 ▲' : '查看明细 ▼' }}
+                            </el-button>
+                            <el-button type="primary" size="small" @click="exportUser(u)">导出该用户</el-button>
+                        </td>
+                    </tr>
+                    <!-- 展开：该用户图书购买明细（单价/数量/小计/订单号/创建时间） -->
+                    <tr v-if="expandedUserId === u.userId">
+                        <td colspan="6" style="background:#FBF7F0;padding:12px 16px">
+                            <table class="table" v-if="userDetailRows.length">
+                                <thead>
+                                <tr><th>订单创建时间</th><th>订单号</th><th>图书名称</th><th class="num">图书单价</th><th class="num">购买数量</th><th class="num">小计(单价×数量)</th></tr>
+                                </thead>
+                                <tbody>
+                                <tr v-for="(r, i) in userDetailRows" :key="i">
+                                    <td style="white-space:nowrap">{{ fmtTimeSec(r.createTime) }}</td>
+                                    <td style="white-space:nowrap;font-size:11.5px">{{ r.orderNo }}</td>
+                                    <td>{{ r.goodsName }}</td>
+                                    <td class="num">¥{{ money(r.price) }}</td>
+                                    <td class="num">{{ r.quantity }}</td>
+                                    <td class="num" style="color:var(--brand);font-weight:700">¥{{ money(r.itemAmount) }}</td>
+                                </tr>
+                                </tbody>
+                            </table>
+                            <empty-tip v-else text="该用户在所选周期内暂无购买记录"></empty-tip>
+                        </td>
+                    </tr>
+                </template>
+                </tbody>
+            </table>
+        </div>
+        <empty-tip v-else text="所选周期内暂无用户购买数据"></empty-tip>
+    </div>
+
+    <!-- ============ 退货退款审核 ============ -->
+    <div class="card fade-up" style="padding:20px 22px;margin-top:16px">
+        <div style="display:flex;align-items:center;gap:12px;margin-bottom:14px;flex-wrap:wrap">
+            <h3 style="font-family:var(--font-serif);font-size:18px;font-weight:700">退货退款审核</h3>
+            <el-button size="small" :type="statusFilter === '' ? 'primary' : 'default'" :plain="statusFilter !== ''" @click="loadReturns('')">全部</el-button>
+            <el-button size="small" :type="statusFilter === 'PENDING' ? 'primary' : 'default'" :plain="statusFilter !== 'PENDING'" @click="loadReturns('PENDING')">待审核</el-button>
+            <el-button size="small" :type="statusFilter === 'REFUNDED' ? 'primary' : 'default'" :plain="statusFilter !== 'REFUNDED'" @click="loadReturns('REFUNDED')">已退款</el-button>
+            <el-button size="small" :type="statusFilter === 'REJECTED' ? 'primary' : 'default'" :plain="statusFilter !== 'REJECTED'" @click="loadReturns('REJECTED')">已驳回</el-button>
+        </div>
+        <div style="overflow-x:auto" v-if="returns.length">
+            <table class="table">
+                <thead>
+                <tr><th>退货单号</th><th>原订单</th><th class="num">退款金额</th><th>退货原因</th><th>凭证</th><th>状态</th><th>申请时间</th><th style="min-width:180px">操作</th></tr>
+                </thead>
+                <tbody>
+                <tr v-for="r in returns" :key="r.id">
+                    <td style="white-space:nowrap;font-size:11.5px">{{ r.returnNo }}</td>
+                    <td style="white-space:nowrap">{{ r.orderNo }}</td>
+                    <td class="num" style="color:var(--brand);font-weight:700">¥{{ money(r.orderAmount) }}</td>
+                    <td style="max-width:200px">{{ r.reason }}</td>
+                    <td>
+                        <a v-if="r.evidenceImage" :href="r.evidenceImage" target="_blank" class="btn btn-ghost btn-sm">查看</a>
+                        <span v-else style="color:var(--ink-3)">—</span>
+                    </td>
+                    <td>
+                        <status-pill :status="r.status"></status-pill>
+                    </td>
+                    <td style="white-space:nowrap">{{ fmtTime(r.createTime) }}</td>
+                    <td>
+                        <template v-if="r.status === 'PENDING'">
+                            <el-button type="primary" size="small" @click="audit(r, true)">✓ 通过退款</el-button>
+                            <el-button type="danger" size="small" @click="audit(r, false)">✕ 驳回</el-button>
+                        </template>
+                        <span v-else style="color:var(--ink-3);font-size:11.5px">
+                            {{ r.auditByName || '—' }} · {{ r.auditRemark || r.statusName }}
+                        </span>
+                    </td>
+                </tr>
+                </tbody>
+            </table>
+            <el-button plain size="small" style="margin-top:12px" v-if="returns.length < returnTotal" @click="loadMoreReturns">加载更多</el-button>
+        </div>
+        <empty-tip v-else text="暂无退货退款申请"></empty-tip>
+    </div>
+
+    <toast-host></toast-host>
+</main>
+
+<footer th:replace="~{fragments :: footer}"></footer>
+
+<script th:inline="javascript">
+    window.APP_BOOTSTRAP = {
+        loggedIn: true,
+        pageData: {
+            financeUser: /*[[${financeUser}]]*/ ''
+        }
+    };
+</script>
+<div th:replace="~{fragments :: scripts}"></div>
+<script type="module" th:src="@{/js/app/finance.js}"></script>
+
+</body>
+</html>

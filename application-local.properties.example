@@ -1,0 +1,7 @@
+# ============================================================
+# 本地开发私有配置模板
+# 用法：复制本文件为 application-local.properties，填写本机 MySQL 账号密码
+# 注意：application-local.properties 含明文密码，不要提交、不要随作业打包
+# ============================================================
+spring.datasource.username=root
+spring.datasource.password=在此填写本机MySQL密码

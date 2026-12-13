@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<!-- ============================================================
+     统一错误页 v2：404/500 等异常跳转友好提示
+     ============================================================ -->
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head><th:block th:replace="~{fragments :: head('出错了 · 卷卷书市')}" /></head>
+<body>
+
+<header th:replace="~{fragments :: header}"></header>
+
+<main class="container" style="max-width:520px">
+    <div class="card fade-up" style="margin-top:80px;text-align:center;padding:56px 42px">
+        <div style="font-size:58px"></div>
+        <h2 style="font-family:var(--font-serif);font-size:23px;font-weight:700;margin:16px 0 10px">
+            页面走丢了
+        </h2>
+        <p style="color:var(--ink-2);font-size:14px">
+            您访问的页面不存在或发生了错误，<br>返回首页继续淘书吧～
+        </p>
+        <div style="margin-top:28px;display:flex;gap:14px;justify-content:center">
+            <a class="btn btn-primary" href="/">返回首页</a>
+            <a class="btn btn-ghost" href="/goods/list">逛逛书市</a>
+        </div>
+    </div>
+</main>
+
+<footer th:replace="~{fragments :: footer}"></footer>
+<div th:replace="~{fragments :: scripts-base}"></div>
+
+</body>
+</html>

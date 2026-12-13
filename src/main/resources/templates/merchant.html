@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<!-- ============================================================
+     商家工作台 v2：Tab 分区（商品管理 / 新书入库 / 操作日志）
+     仅 MERCHANT / ADMIN 可访问（拦截器鉴权）
+     ============================================================ -->
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head><th:block th:replace="~{fragments :: head-full('商家工作台 · 卷卷书市')}" /></head>
+<body>
+
+<header th:replace="~{fragments :: header}"></header>
+
+<main class="container" id="app" v-cloak>
+    <div class="section-head fade-up" style="margin-top:30px">
+        <h2 class="section-title"><span class="bar"></span>商家工作台</h2>
+        <span class="section-sub">商品入库 · 库存管理 · 上下架管理 · 全部操作留痕可追溯</span>
+    </div>
+
+    <!-- Tab 切换 -->
+    <div class="tabs fade-up d1">
+        <button class="tab-btn" :class="{ active: tab === 'goods' }" @click="switchTab('goods')">
+            商品管理
+        </button>
+        <button class="tab-btn" :class="{ active: tab === 'create' }" @click="switchTab('create')">
+            {{ form.id ? '编辑商品' : '新书入库' }}
+        </button>
+        <button class="tab-btn" :class="{ active: tab === 'logs' }" @click="switchTab('logs')">
+            操作日志
+        </button>
+    </div>
+
+    <!-- ============ Tab 1：商品管理 ============ -->
+    <div class="card fade-up" v-show="tab === 'goods'" style="padding:20px 22px">
+        <div style="display:flex;align-items:center;gap:12px;margin-bottom:14px">
+            <h3 style="font-family:var(--font-serif);font-size:18px;font-weight:700">商品列表</h3>
+            <el-tag type="primary" size="small">共 {{ goodsTotal }} 本</el-tag>
+            <div style="margin-left:auto;display:flex;gap:8px">
+                <a class="btn btn-ghost btn-sm" href="/merchant/import">PDF 导入上架</a>
+                <el-button type="primary" size="small" @click="resetForm(); switchTab('create')">
+                    ＋ 新书入库
+                </el-button>
+            </div>
+        </div>
+
+        <!-- 关键字搜索（与分页联动，筛选结果同样分页展示） -->
+        <div style="display:flex;gap:10px;margin-bottom:14px;flex-wrap:wrap">
+            <el-input style="width:260px" v-model.trim="goodsKeyword"
+                   placeholder="搜索书名 / 作者 / 出版社…" @keyup.enter="searchGoods"></el-input>
+            <el-button plain size="small" @click="searchGoods">搜索</el-button>
+            <el-button plain size="small" v-if="goodsKeyword" @click="goodsKeyword = ''; searchGoods()">清空</el-button>
+            <div style="margin-left:auto;display:flex;align-items:center;gap:8px">
+                <span style="color:var(--ink-3);font-size:12px">每页显示</span>
+                <el-select style="width:80px" v-model.number="goodsPageSize" @change="changePageSize">
+                    <el-option :value="5" label="5 条"></el-option>
+                    <el-option :value="10" label="10 条"></el-option>
+                    <el-option :value="20" label="20 条"></el-option>
+                    <el-option :value="50" label="50 条"></el-option>
+                </el-select>
+            </div>
+        </div>
+
+        <div style="overflow-x:auto" v-if="myGoods.length">
+            <table class="table">
+                <thead>
+                <tr><th>商品</th><th class="num">价格</th><th>成色</th><th class="num">库存</th><th>状态</th><th style="min-width:220px">操作</th></tr>
+                </thead>
+                <tbody>
+                <tr v-for="g in myGoods" :key="g.id">
+                    <td>
+                        <div style="font-weight:700">{{ g.name }}</div>
+                        <div style="color:var(--ink-3);font-size:11.5px">{{ g.author }} · {{ g.publisher }}</div>
+                    </td>
+                    <td class="num" style="color:var(--brand);font-weight:700">¥{{ money(g.price) }}</td>
+                    <td><grade-tag :grade="g.conditionGrade"></grade-tag></td>
+                    <td>
+                        <!-- 库存行内编辑（库存不足 5 本时红色预警，提示补货） -->
+                        <div style="display:flex;align-items:center;gap:6px">
+                            <input class="price-input" style="width:70px" type="number" min="0" max="9999"
+                                   v-model.number="g.stock"
+                                   :style="g.stock <= 5 ? 'border-color:var(--danger);color:var(--danger)' : ''">
+                            <el-button plain size="small" @click="saveStock(g)">存</el-button>
+                            <!-- 库存预警标签：≤5 本提示补货 -->
+                            <el-tag v-if="g.stock <= 5" type="danger" size="small">库存不足</el-tag>
+                        </div>
+                    </td>
+                    <td>
+                        <status-pill :status="g.status === 1 ? 'LISTED' : 'OFF'"></status-pill>
+                    </td>
+                    <td>
+                        <el-button plain size="small" @click="editGoods(g)">编辑</el-button>
+                        <el-button plain size="small" @click="toggleStatus(g)">
+                            {{ g.status === 1 ? '下架' : '上架' }}
+                        </el-button>
+                        <el-button type="danger" size="small" @click="deleteGoods(g)">删除</el-button>
+                    </td>
+                </tr>
+                </tbody>
+            </table>
+
+            <!-- 分页控件：总数据量 / 当前页码 / 页码跳转 / 上下页导航 -->
+            <div style="display:flex;align-items:center;gap:14px;margin-top:14px;flex-wrap:wrap">
+                <span style="color:var(--ink-3);font-size:12px">
+                    共 <b>{{ goodsTotal }}</b> 条 · 第 <b>{{ goodsPage }}</b> / {{ goodsTotalPages }} 页
+                </span>
+                <div style="display:flex;align-items:center;gap:6px">
+                    <input class="form-control" style="width:70px" type="number" min="1" :max="goodsTotalPages"
+                           v-model.number="goodsJumpInput" @keyup.enter="jumpGoodsPage">
+                    <el-button plain size="small" @click="jumpGoodsPage">跳转</el-button>
+                </div>
+                <div style="margin-left:auto">
+                    <pager :page="goodsPage" :total-pages="goodsTotalPages" @change="loadGoods"></pager>
+                </div>
+            </div>
+        </div>
+        <empty-tip v-else :text="goodsKeyword ? '没有匹配的商品，换个关键字试试' : '还没有商品，切换到「新书入库」录入第一本二手书'"></empty-tip>
+    </div>
+
+    <!-- ============ Tab 2：新书入库 / 编辑 ============ -->
+    <div class="card fade-up" v-show="tab === 'create'" style="max-width:720px">
+        <h3 style="font-family:var(--font-serif);font-size:18px;font-weight:700;margin-bottom:4px">
+            {{ form.id ? '编辑商品 #' + form.id : '新书入库' }}
+        </h3>
+        <p style="color:var(--ink-3);font-size:12px;margin-bottom:20px">
+            带 <span class="req" style="color:var(--danger)">*</span> 为必填项，前后端双重校验
+        </p>
+
+        <div class="form-item">
+            <label>商品名称（书名）<span class="req">*</span></label>
+            <el-input v-model="form.name" placeholder="2~50 个字符" maxlength="50"></el-input>
+            <div class="form-hint">必填 · 2~50 个字符</div>
+        </div>
+        <div class="form-row">
+            <div class="form-item">
+                <label>作者<span class="req">*</span></label>
+                <el-input v-model="form.author" placeholder="2~30 个字符" maxlength="30"></el-input>
+                <div class="form-hint">必填 · 2~30 字</div>
+            </div>
+            <div class="form-item">
+                <label>出版社<span class="req">*</span></label>
+                <el-input v-model="form.publisher" placeholder="2~50 个字符" maxlength="50"></el-input>
+                <div class="form-hint">必填 · 2~50 字</div>
+            </div>
+        </div>
+        <div class="form-row">
+            <div class="form-item">
+                <label>价格（元）<span class="req">*</span></label>
+                <input class="form-control" v-model="form.price" type="number" step="0.01"
+                       min="0.01" max="99999" placeholder="如 12.50">
+                <div class="form-hint">必填 · 0.01~99999</div>
+            </div>
+            <div class="form-item">
+                <label>库存（本）<span class="req">*</span></label>
+                <input class="form-control" v-model="form.stock" type="number" min="0" max="9999" placeholder="0~9999">
+                <div class="form-hint">必填 · 0~9999</div>
+            </div>
+        </div>
+        <div class="form-row">
+            <div class="form-item">
+                <label>成色等级<span class="req">*</span></label>
+                <el-select style="width:100%" v-model="form.conditionGrade" placeholder="请选择成色">
+                    <el-option label="请选择成色" value=""></el-option>
+                    <el-option label="全新" value="NEW"></el-option>
+                    <el-option label="九成新" value="LIKE_NEW"></el-option>
+                    <el-option label="八成新" value="GOOD"></el-option>
+                    <el-option label="七成新及以下" value="FAIR"></el-option>
+                </el-select>
+                <div class="form-hint">必填</div>
+            </div>
+            <div class="form-item">
+                <label>书籍分类<span class="req">*</span></label>
+                <el-select style="width:100%" v-model="form.categoryId" placeholder="请选择分类">
+                    <el-option label="请选择分类" value=""></el-option>
+                    <el-option v-for="c in categories" :key="c.id" :label="c.name" :value="c.id"></el-option>
+                </el-select>
+                <div class="form-hint">必填</div>
+            </div>
+        </div>
+        <div class="form-item">
+            <label>成色描述<span class="req">*</span></label>
+            <el-input type="textarea" :rows="2" v-model="form.conditionDesc" maxlength="200"
+                      placeholder="5~200 字，说明划线/笔记/破损情况"></el-input>
+            <div class="form-hint">必填 · 5~200 字</div>
+        </div>
+        <div class="form-item">
+            <label>封面图片<span class="req">*</span></label>
+            <div style="display:flex;gap:12px;align-items:center">
+                <el-input v-model="form.coverImage" placeholder="上传后自动填入地址" readonly></el-input>
+                <el-button plain size="small" style="white-space:nowrap" @click="$refs.coverFileInput.click()">上传图片</el-button>
+                <input type="file" ref="coverFileInput" accept=".jpg,.jpeg,.png,.gif,.webp" style="display:none" @change="onUpload">
+            </div>
+            <img v-if="uploadPreview" :src="uploadPreview" alt="封面预览"
+                 style="width:88px;height:88px;border-radius:0;object-fit:cover;margin-top:10px;border:1px solid var(--line)">
+            <div class="form-hint">支持 jpg/png/gif/webp，单个不超过 5MB</div>
+        </div>
+        <div class="form-item">
+            <label>商品描述（选填）</label>
+            <el-input type="textarea" :rows="2" v-model="form.description" maxlength="500"
+                      placeholder="最多 500 字"></el-input>
+            <div class="form-hint">选填 · 最多 500 字</div>
+        </div>
+
+        <div style="display:flex;gap:12px">
+            <el-button type="primary" @click="saveGoods">
+                {{ form.id ? '保存修改' : '入库' }}
+            </el-button>
+            <el-button plain @click="resetForm">重置</el-button>
+        </div>
+    </div>
+
+    <!-- ============ Tab 3：操作日志 ============ -->
+    <div class="card fade-up" v-show="tab === 'logs'" style="padding:20px 22px">
+        <h3 style="font-family:var(--font-serif);font-size:18px;font-weight:700;margin-bottom:14px">
+            操作日志（追溯审计）
+        </h3>
+        <div style="overflow-x:auto" v-if="logs.length">
+            <table class="table">
+                <thead>
+                <tr><th>时间</th><th>操作人</th><th>商品</th><th>操作</th><th>详情</th></tr>
+                </thead>
+                <tbody>
+                <tr v-for="l in logs" :key="l.id">
+                    <td style="white-space:nowrap">{{ fmtTime(l.createTime) }}</td>
+                    <td>{{ l.operatorName }}</td>
+                    <td>{{ l.goodsName }}</td>
+                    <td><el-tag type="info" size="small">{{ l.action }}</el-tag></td>
+                    <td>{{ l.detail }}</td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+        <empty-tip v-else text="暂无操作记录"></empty-tip>
+        <el-button plain size="small" style="margin-top:12px"
+                v-if="logs.length && !logFinished" @click="loadMoreLogs">加载更多日志</el-button>
+    </div>
+
+    <toast-host></toast-host>
+</main>
+
+<footer th:replace="~{fragments :: footer}"></footer>
+
+<script th:inline="javascript">
+    window.APP_BOOTSTRAP = {
+        loggedIn: true,
+        pageData: {
+            myGoods: /*[[${myGoods}]]*/ [],
+            categories: /*[[${categories}]]*/ [],
+            logs: /*[[${logs}]]*/ [],
+            cartCount: /*[[${cartCount}]]*/ 0
+        }
+    };
+</script>
+<div th:replace="~{fragments :: scripts}"></div>
+<script type="module" th:src="@{/js/app/merchant.js}"></script>
+
+</body>
+</html>

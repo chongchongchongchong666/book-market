@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<!-- ============================================================
+     公共页面片段 v2：顶栏 / 页脚 / 引导脚本
+     架构约定：
+     - 服务端渲染：登录态判断、公共壳（Thymeleaf 片段）
+     - 客户端渲染：页面主体（Vue3 组件化，数据经 APP_BOOTSTRAP 注入）
+     ============================================================ -->
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<!-- head 内容片段用 th:block 定义：HTML 规范不允许两个 <head> 标签，
+     用两个 <head th:fragment> 会让第二个被解析进 body，导致组件库 CSS 泄漏到所有页面 -->
+<th:block th:fragment="head(title)">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title th:text="${title}">卷卷书市 · 二手书交易市场</title>
+    <link rel="stylesheet" th:href="@{/css/style.css}">
+    <!-- Vue 防插值闪烁：挂载完成前隐藏模板区域 -->
+    <style>[v-cloak] { display: none; }</style>
+</th:block>
+
+<!-- 完整版 head 内容：在基础版之上加载 Element Plus 主题（须先于 style.css，以便 token 覆盖生效）
+     适用：使用 el-* 组件的页面 -->
+<th:block th:fragment="head-full(title)">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title th:text="${title}">卷卷书市 · 二手书交易市场</title>
+    <!-- Element Plus 组件库主题（本地化 vendor，先于自定义样式加载以便 token 覆盖） -->
+    <link rel="stylesheet" th:href="@{/js/vendor/element-plus/index.css}">
+    <link rel="stylesheet" th:href="@{/css/style.css}">
+    <style>[v-cloak] { display: none; }</style>
+</th:block>
+<body>
+
+<!-- 顶部导航片段 -->
+<header class="navbar" th:fragment="header">
+    <div class="inner">
+        <!-- 品牌标识 -->
+        <a class="logo" th:href="@{/}">
+            <span class="mark">卷卷书市</span>
+            <span class="sub">SECOND-HAND BOOKS</span>
+        </a>
+
+        <!-- 全局搜索 -->
+        <form class="nav-search" th:action="@{/goods/list}" method="get">
+            <input type="text" name="keyword" placeholder="搜索书名 / 作者 / 出版社…"
+                   th:value="${param.keyword != null ? param.keyword[0] : ''}">
+            <button class="search-btn" type="submit" aria-label="搜索">搜</button>
+        </form>
+
+        <!-- 导航链接 -->
+        <nav class="nav-links">
+            <a th:href="@{/goods/list}">全部商品</a>
+            <a class="cart-entry" th:href="@{/cart}">
+                购物车
+                <!-- 购物车角标由 Vue 组件渲染（数量含本地暂存） -->
+                <span id="cartBadgeMount" th:if="${session.LOGIN_USER != null}"></span>
+                <span class="cart-badge" id="cartBadgeFallback" th:if="${session.LOGIN_USER == null}" style="display:none">0</span>
+            </a>
+            <th:block th:if="${session.LOGIN_USER != null}">
+                <a th:href="@{/order/list}">我的订单</a>
+                <a th:href="@{/user/favorite}">收藏</a>
+                <!-- 消息中心：未读角标由公共脚本异步填充 -->
+                <a th:href="@{/user/message}" class="msg-entry">消息
+                    <span class="msg-badge" id="msgBadge" style="display:none">0</span>
+                </a>
+                <a th:if="${session.LOGIN_USER.role == 'MERCHANT' or session.LOGIN_USER.role == 'ADMIN'}"
+                   th:href="@{/merchant}">商家后台</a>
+                <!-- 流水管理员专属入口（数据统计 + 退货退款审核） -->
+                <a th:if="${session.LOGIN_USER.role == 'FINANCE'}"
+                   th:href="@{/finance}" class="nav-link-accent">流水看板</a>
+                <!-- 反馈处理台入口（ADMIN/MERCHANT/FINANCE 三类管理员，处理用户意见反馈） -->
+                <a th:if="${session.LOGIN_USER.role == 'ADMIN' or session.LOGIN_USER.role == 'MERCHANT' or session.LOGIN_USER.role == 'FINANCE'}"
+                   th:href="@{/manage/feedback}">反馈处理</a>
+                <!-- 用户名链接进个人中心（资料/密码/地址/收藏/历史/消息/反馈聚合入口） -->
+                <a class="user-chip" th:href="@{/user/center}"><span th:text="${session.LOGIN_USER.nickname}">用户</span></a>
+                <!-- 退出登录：POST 提交（防跨站 GET 触发登出） -->
+                <form th:action="@{/auth/logout}" method="post" style="display:inline;margin:0">
+                    <button type="submit" class="nav-link-btn">退出</button>
+                </form>
+            </th:block>
+            <th:block th:if="${session.LOGIN_USER == null}">
+                <a th:href="@{/login}">登录</a>
+                <a th:href="@{/register}" class="btn btn-primary btn-sm" style="margin-left:2px">注册</a>
+            </th:block>
+        </nav>
+    </div>
+</header>
+
+<!-- 页脚片段 -->
+<footer th:fragment="footer">
+    <div class="container">
+        <div class="foot-links">
+            <a th:href="@{/}">首页</a>
+            <a th:href="@{/goods/list}">全部商品</a>
+            <a th:href="@{/cart}">购物车</a>
+            <a th:href="@{/order/list}">我的订单</a>
+        </div>
+        <p class="foot-note">卷卷书市 · 二手书交易市场</p>
+    </div>
+</footer>
+
+<!-- 公共脚本片段（基础版）：仅 Vue 运行时 + 全站助手 + 未读角标
+     适用：未使用 el-* 组件的页面（收银台、错误页）——省去 1.6MB 组件库下载 -->
+<div th:fragment="scripts-base">
+    <script th:src="@{/js/vendor/vue.global.prod.js}"></script>
+    <!-- AI 书卷助手：全站悬浮对话机器人（找书/评价/导航） -->
+    <div id="aiAssistantMount"></div>
+    <script type="module" th:src="@{/js/app/ai-assistant.js}"></script>
+    <!-- 导航栏未读消息角标（仅登录用户拉取一次，失败静默不影响主流程） -->
+    <script th:if="${session.LOGIN_USER != null}">
+        fetch('/user/message/api/unread-count', {credentials: 'same-origin'})
+            .then(function (r) { return r.json(); })
+            .then(function (res) {
+                if (res.code === 200 && res.data && res.data.count > 0) {
+                    var badge = document.getElementById('msgBadge');
+                    if (badge) {
+                        badge.textContent = res.data.count > 99 ? '99+' : res.data.count;
+                        badge.style.display = 'inline-block';
+                    }
+                }
+            })
+            .catch(function () { /* 静默失败 */ });
+    </script>
+</div>
+
+<!-- 公共脚本片段（完整版）：在基础版之上加载 Element Plus 组件库
+     适用：使用 el-* 组件或 grade-tag / qty-stepper / pager（内部渲染 el-*）的页面 -->
+<div th:fragment="scripts">
+    <script th:src="@{/js/vendor/vue.global.prod.js}"></script>
+    <!-- Element Plus 组件库 + 中文语言包 + 图标库（本地化 vendor，全局构建按序加载） -->
+    <script th:src="@{/js/vendor/element-plus/index.full.min.js}"></script>
+    <script th:src="@{/js/vendor/element-plus/zh-cn.min.js}"></script>
+    <script th:src="@{/js/vendor/element-plus/icons-vue.iife.min.js}"></script>
+    <!-- AI 书卷助手：全站悬浮对话机器人（找书/评价/导航） -->
+    <div id="aiAssistantMount"></div>
+    <script type="module" th:src="@{/js/app/ai-assistant.js}"></script>
+    <!-- 导航栏未读消息角标（仅登录用户拉取一次，失败静默不影响主流程） -->
+    <script th:if="${session.LOGIN_USER != null}">
+        fetch('/user/message/api/unread-count', {credentials: 'same-origin'})
+            .then(function (r) { return r.json(); })
+            .then(function (res) {
+                if (res.code === 200 && res.data && res.data.count > 0) {
+                    var badge = document.getElementById('msgBadge');
+                    if (badge) {
+                        badge.textContent = res.data.count > 99 ? '99+' : res.data.count;
+                        badge.style.display = 'inline-block';
+                    }
+                }
+            })
+            .catch(function () { /* 静默失败 */ });
+    </script>
+</div>
+
+</body>
+</html>

@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<!-- ============================================================
+     首页 v4：Claude 风格宽松版式（2026-12-12 试点）
+     渲染架构：Thymeleaf 注入数据 -> Vue3 组件化渲染
+     设计取向：留白替代发丝线、圆角 12/16px、极淡阴影、
+              强调色只落在价格与主按钮；封面图回归（商品质感来源）。
+     样式全部挂 .home-* 命名空间，不影响其余页面。
+     ============================================================ -->
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head><th:block th:replace="~{fragments :: head-full('卷卷书市 · 二手书交易市场')}" /></head>
+<body>
+
+<header th:replace="~{fragments :: header}"></header>
+
+<main class="home-wrap" id="app" v-cloak>
+
+    <!-- 首屏：检索即首屏（开放版式，无边框盒子，大留白） -->
+    <section class="home-hero fade-up">
+        <h1>找到那本<em>二手好书</em></h1>
+        <p class="lead">成色如实描述，价格透明可查。</p>
+
+        <!-- 检索框：首屏主操作 -->
+        <form class="home-search" action="/goods/list" method="get">
+            <input type="search" name="keyword" autocomplete="off" aria-label="搜索图书"
+                   placeholder="搜索书名 / 作者 / 出版社…">
+            <button class="btn btn-primary" type="submit">检索书市</button>
+        </form>
+
+        <!-- 分类快捷行：检索次入口 -->
+        <div class="home-quick">
+            <span>分类</span>
+            <a href="/goods/list">全部</a>
+            <a v-for="c in categories" :key="c.id"
+               :href="'/goods/list?categoryId=' + c.id">{{ c.name }}</a>
+        </div>
+
+        <!-- 概览数字：靠间距分组，无分隔线 -->
+        <div class="home-stats">
+            <div class="item"><b>{{ stats.books }}+</b><span>在售好书</span></div>
+            <div class="item"><b>{{ stats.categories }}</b><span>书籍分类</span></div>
+            <div class="item"><b>100%</b><span>成色实拍描述</span></div>
+        </div>
+    </section>
+
+    <!-- 服务保障：四条并排圆角卡，极淡阴影 -->
+    <section class="home-service fade-up d1">
+        <div class="item">
+            <b>成色透明</b><span>划线笔记如实描述</span>
+        </div>
+        <div class="item">
+            <b>后端核价</b><span>金额系统计算，杜绝篡改</span>
+        </div>
+        <div class="item">
+            <b>库存可靠</b><span>下单即扣减，永不超卖</span>
+        </div>
+        <div class="item">
+            <b>账号安全</b><span>密码加密存储，数据隔离</span>
+        </div>
+    </section>
+
+    <!-- 热销推荐：封面卡网格（商品质感来源） -->
+    <section class="home-section fade-up d2">
+        <div class="home-section-head">
+            <h2>热销推荐</h2>
+            <span class="sub">同学们最近都在淘的二手好书</span>
+            <a class="more" href="/goods/list?sort=sales">查看更多 →</a>
+        </div>
+        <div class="home-grid" v-if="hotGoods.length">
+            <a class="home-card" v-for="g in hotGoods" :key="'hot-' + g.id" :href="'/goods/' + g.id">
+                <div class="home-cover-wrap">
+                    <img class="home-cover" :src="g.coverImage" :alt="g.name"
+                         width="300" height="400" loading="lazy">
+                </div>
+                <div class="home-body">
+                    <div class="home-name">{{ g.name }}</div>
+                    <div class="home-meta">
+                        <span>{{ g.author }}</span>
+                        <grade-tag :grade="g.conditionGrade"></grade-tag>
+                    </div>
+                    <div class="home-price-row">
+                        <span class="home-price"><span class="unit">¥</span>{{ money(g.price) }}</span>
+                        <span class="home-sold">已售 {{ g.sales }}</span>
+                    </div>
+                </div>
+            </a>
+        </div>
+        <empty-tip v-else text="暂无商品，快去商家后台入库新书吧～"></empty-tip>
+    </section>
+
+    <!-- 最新上架：封面卡网格 -->
+    <section class="home-section fade-up d3">
+        <div class="home-section-head">
+            <h2>最新上架</h2>
+            <span class="sub">刚刚入库的二手书，先到先得</span>
+            <a class="more" href="/goods/list?sort=newest">查看更多 →</a>
+        </div>
+        <div class="home-grid" v-if="newGoods.length">
+            <a class="home-card" v-for="g in newGoods" :key="'new-' + g.id" :href="'/goods/' + g.id">
+                <div class="home-cover-wrap">
+                    <img class="home-cover" :src="g.coverImage" :alt="g.name"
+                         width="300" height="400" loading="lazy">
+                </div>
+                <div class="home-body">
+                    <div class="home-name">{{ g.name }}</div>
+                    <div class="home-meta">
+                        <span>{{ g.author }}</span>
+                        <grade-tag :grade="g.conditionGrade"></grade-tag>
+                    </div>
+                    <div class="home-price-row">
+                        <span class="home-price"><span class="unit">¥</span>{{ money(g.price) }}</span>
+                        <span class="home-sold">库存 {{ g.stock }}</span>
+                    </div>
+                </div>
+            </a>
+        </div>
+        <empty-tip v-else text="暂无商品"></empty-tip>
+    </section>
+
+    <toast-host></toast-host>
+</main>
+
+<footer th:replace="~{fragments :: footer}"></footer>
+
+<!-- 页面数据注入（Thymeleaf 序列化为 JS 字面量） -->
+<script th:inline="javascript">
+    window.APP_BOOTSTRAP = {
+        loggedIn: /*[[${session.LOGIN_USER != null}]]*/ false,
+        pageData: {
+            hotGoods: /*[[${hotGoods}]]*/ [],
+            newGoods: /*[[${newGoods}]]*/ [],
+            categories: /*[[${categories}]]*/ [],
+            cartCount: /*[[${session.LOGIN_USER != null ? cartCount : 0}]]*/ 0
+        }
+    };
+</script>
+<div th:replace="~{fragments :: scripts}"></div>
+<script type="module" th:src="@{/js/app/home.js}"></script>
+
+</body>
+</html>

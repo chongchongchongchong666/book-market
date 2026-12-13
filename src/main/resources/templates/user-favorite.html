@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<!-- ============================================================
+     收藏夹页 v1：商品卡片网格 + 分页 + 取消收藏
+     数据来源：GET /user/favorite/api/list 客户端分页渲染
+     ============================================================ -->
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head><th:block th:replace="~{fragments :: head-full('我的收藏 · 卷卷书市')}" /></head>
+<body data-page="favorite">
+
+<header th:replace="~{fragments :: header}"></header>
+
+<main class="container" id="app" v-cloak>
+    <!-- 页内二级导航（当前页高亮） -->
+    <nav class="card us-nav fade-up">
+        <a v-for="n in navs" :key="n.key" :href="n.href"
+           class="us-nav-item" :class="{ active: n.key === activePage }">{{ n.label }}</a>
+    </nav>
+
+    <div class="section-head fade-up">
+        <h2 class="section-title"><span class="bar"></span>我的收藏</h2>
+        <span class="section-sub">共 <b style="color:var(--brand)">{{ total }}</b> 件收藏好书</span>
+    </div>
+
+    <!-- 收藏商品卡片网格 -->
+    <div class="goods-grid" v-if="list.length">
+        <div class="goods-card" v-for="item in list" :key="item.favoriteId">
+            <!-- 商品有效：正常展示封面/书名/价格 -->
+            <template v-if="item.goods">
+                <div class="goods-cover-wrap">
+                    <a :href="'/goods/' + item.goods.id">
+                        <img class="goods-cover" :src="item.goods.coverImage" :alt="item.goods.name" loading="lazy">
+                    </a>
+                </div>
+                <div class="goods-body">
+                    <div class="goods-name">
+                        <a :href="'/goods/' + item.goods.id">{{ item.goods.name }}</a>
+                    </div>
+                    <div class="goods-meta">
+                        <span>{{ item.goods.author }}</span>
+                        <grade-tag :grade="item.goods.conditionGrade"></grade-tag>
+                    </div>
+                    <div class="goods-price-row">
+                        <span class="goods-price"><span class="unit">¥</span>{{ money(item.goods.price) }}</span>
+                        <span style="margin-left:auto;color:var(--ink-3);font-size:11.5px">
+                            收藏于 {{ fmtTime(item.favoriteTime) }}
+                        </span>
+                    </div>
+                    <div class="us-card-ops">
+                        <a class="btn btn-ghost btn-sm" :href="'/goods/' + item.goods.id">查看详情</a>
+                        <el-button size="small" type="danger" plain
+                                   @click="cancelFavorite(item)">取消收藏</el-button>
+                    </div>
+                </div>
+            </template>
+            <!-- 商品已失效（goods 为 null）：占位展示 -->
+            <template v-else>
+                <div class="goods-cover-wrap us-cover-empty"></div>
+                <div class="goods-body">
+                    <div class="goods-name" style="color:var(--ink-3)">商品已失效</div>
+                    <div class="goods-meta">
+                        <span>该书已下架或被删除</span>
+                    </div>
+                    <div class="us-card-ops">
+                        <el-button size="small" type="danger" plain
+                                   @click="cancelFavorite(item)">取消收藏</el-button>
+                    </div>
+                </div>
+            </template>
+        </div>
+    </div>
+
+    <!-- 空态 -->
+    <div class="card fade-up" v-if="!list.length">
+        <empty-tip text="暂无收藏，去挑几本好书吧"></empty-tip>
+        <div style="text-align:center;margin-top:-30px;padding-bottom:20px">
+            <a class="btn btn-primary" href="/goods/list">去逛逛书市</a>
+        </div>
+    </div>
+
+    <!-- 分页 -->
+    <div style="display:flex;justify-content:center;margin:26px 0 10px" v-if="totalPages > 1">
+        <el-pagination :current-page="page" :page-size="pageSize" :total="total"
+                       :pager-count="7" layout="prev, pager, next" background
+                       @current-change="onPageChange"></el-pagination>
+    </div>
+
+    <toast-host></toast-host>
+</main>
+
+<footer th:replace="~{fragments :: footer}"></footer>
+
+<script th:inline="javascript">
+    window.APP_BOOTSTRAP = {
+        loggedIn: true,
+        pageData: {
+            cartCount: /*[[${cartCount}]]*/ 0
+        }
+    };
+</script>
+<div th:replace="~{fragments :: scripts}"></div>
+<script type="module" th:src="@{/js/app/user-space.js}"></script>
+
+<style>
+    /* 卡片操作区（查看详情 / 取消收藏） */
+    .us-card-ops {
+        display: flex; align-items: center; gap: 8px;
+        margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line);
+    }
+    /* 商品失效占位封面：与商品卡封面同比例，避免列表高度参差 */
+    .us-cover-empty {
+        aspect-ratio: 3 / 4; background: var(--paper-deep); color: var(--ink-3);
+        font-size: 42px; display: flex; align-items: center; justify-content: center;
+    }
+</style>
+
+</body>
+</html>

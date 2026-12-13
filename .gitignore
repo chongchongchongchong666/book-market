@@ -1,0 +1,14 @@
+# 本地私有配置（含数据库明文密码，禁止提交）
+application-local.properties
+
+# 构建产物
+target/
+
+# 运行期数据（上传封面 / 受控资源库 / H2 文件库）
+uploads/
+data/
+
+# IDE
+.idea/
+*.iml
+.vscode/

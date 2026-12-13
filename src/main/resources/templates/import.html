@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<!-- ============================================================
+     PDF 导入自动上架 · 导入向导页
+     流程引导：① 上传 PDF → ② 解析书籍 → ③ 编辑信息 → ④ 上架完成
+     能力：拖拽/点击上传 · 分片断点续传 · 中途取消（二次确认+清理）
+          解析回填 · 草稿实时保存 · 上传历史（重试/二次上架）
+     ============================================================ -->
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head><th:block th:replace="~{fragments :: head-full('PDF 导入上架 · 卷卷书市')}" /></head>
+<body>
+
+<header th:replace="~{fragments :: header}"></header>
+
+<main class="container" id="app" v-cloak>
+    <!-- 页面标题 -->
+    <div class="section-head fade-up" style="margin-top:30px">
+        <h2 class="section-title"><span class="bar"></span>PDF 导入自动上架</h2>
+        <span class="section-sub">上传 PDF 书籍 → 自动解析信息 → 确认上架，在线试读自动生成</span>
+    </div>
+
+    <!-- ============ 步骤引导条 ============ -->
+    <div class="steps fade-up d1">
+        <div class="step-item" :class="{ active: stepIndex >= 1, done: stepIndex > 1 }">
+            <span class="step-num">{{ stepIndex > 1 ? '✓' : '1' }}</span>
+            <span class="step-label">上传 PDF</span>
+        </div>
+        <div class="step-line" :class="{ done: stepIndex > 1 }"></div>
+        <div class="step-item" :class="{ active: stepIndex >= 2, done: stepIndex > 2 }">
+            <span class="step-num">{{ stepIndex > 2 ? '✓' : '2' }}</span>
+            <span class="step-label">解析书籍</span>
+        </div>
+        <div class="step-line" :class="{ done: stepIndex > 2 }"></div>
+        <div class="step-item" :class="{ active: stepIndex >= 3, done: stepIndex > 3 }">
+            <span class="step-num">{{ stepIndex > 3 ? '✓' : '3' }}</span>
+            <span class="step-label">编辑信息</span>
+        </div>
+        <div class="step-line" :class="{ done: stepIndex > 3 }"></div>
+        <div class="step-item" :class="{ active: stepIndex >= 4 }">
+            <span class="step-num">4</span>
+            <span class="step-label">上架完成</span>
+        </div>
+    </div>
+
+    <!-- ============ 步骤 1/2：上传区 ============ -->
+    <div class="card fade-up d2" v-show="step === 'upload'" style="padding:28px">
+        <!-- 拖拽 + 点击上传区 -->
+        <div class="dropzone" :class="{ dragging: dragOver, uploading: uploading }"
+             @dragover.prevent="dragOver = true" @dragleave.prevent="dragOver = false"
+             @drop.prevent="onDrop" @click="!uploading && $refs.fileInput.click()">
+            <input type="file" ref="fileInput" accept=".pdf" style="display:none" @change="onPick">
+            <template v-if="!uploading">
+                <div class="drop-icon"></div>
+                <h3 class="drop-title">拖拽 PDF 书籍文件到此处，或点击选择文件</h3>
+                <p class="drop-hint">
+                    仅支持 PDF 格式 · 单文件最大 500MB · 支持断点续传（中断后可继续）<br>
+                    上传后将自动解析封面、书名、作者、页数与目录
+                </p>
+            </template>
+            <!-- 上传中状态：进度百分比 + 解析状态说明 -->
+            <template v-else>
+                <div class="drop-icon"></div>
+                <h3 class="drop-title">{{ fileName }}</h3>
+                <el-progress :percentage="progress" :stroke-width="10"></el-progress>
+                <p class="drop-hint">
+                    <b style="color:var(--brand)">{{ progress }}%</b> · {{ statusText }}
+                </p>
+                <!-- 中途取消（二次确认后清理临时资源） -->
+                <el-button plain size="small" @click.stop="cancelModal = true">✕ 取消上传</el-button>
+            </template>
+        </div>
+        <!-- 上传失败提示（含处理建议） -->
+        <div class="import-error" v-if="uploadError">
+            <div class="import-error-title">{{ uploadError }}</div>
+            <el-button plain size="small" @click="resetUpload">重新选择文件</el-button>
+        </div>
+    </div>
+
+    <!-- ============ 步骤 3：解析结果 + 商品信息编辑 ============ -->
+    <div v-show="step === 'edit'">
+        <!-- 解析结果确认卡（自动提取信息） -->
+        <div class="card fade-up" style="padding:20px 22px;margin-bottom:16px">
+            <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+                <h3 style="font-family:var(--font-serif);font-size:18px;font-weight:700">解析结果确认</h3>
+                <el-tag type="success" size="small">解析成功</el-tag>
+                <el-tag type="info" size="small">共 {{ task.totalPages }} 页</el-tag>
+                <el-tag type="info" size="small">目录 {{ tocList.length }} 条</el-tag>
+                <span class="save-tip" v-if="savedAt">✓ 草稿已自动保存 {{ savedAt }}</span>
+                <span class="save-tip" v-else>编辑内容将实时自动保存</span>
+            </div>
+            <div style="display:flex;gap:18px;margin-top:14px;flex-wrap:wrap">
+                <!-- 提取的封面 -->
+                <div style="flex-shrink:0">
+                    <img v-if="form.coverImage" :src="form.coverImage" alt="封面"
+                         style="width:110px;height:146px;border-radius:0;object-fit:cover;border:1px solid var(--line)">
+                    <div v-else class="cover-empty">未识别到封面</div>
+                </div>
+                <!-- 提取的元数据 -->
+                <div style="flex:1;min-width:240px">
+                    <div class="meta-row"><span class="meta-label">书名</span>{{ task.title || '（未识别，请手动填写）' }}</div>
+                    <div class="meta-row"><span class="meta-label">作者</span>{{ task.author || '（未识别，请手动填写）' }}</div>
+                    <div class="meta-row"><span class="meta-label">出版社</span>{{ task.publisher || '（未识别，请手动填写）' }}</div>
+                    <div class="meta-row"><span class="meta-label">总页数</span>{{ task.totalPages }} 页</div>
+                    <div class="meta-row"><span class="meta-label">源文件</span>{{ task.fileName }}</div>
+                </div>
+            </div>
+            <!-- 目录结构（折叠展示） -->
+            <div style="margin-top:12px" v-if="tocList.length">
+                <el-button plain size="small" @click="tocOpen = !tocOpen">
+                    查看目录结构（{{ tocList.length }} 条）{{ tocOpen ? '▲' : '▼' }}
+                </el-button>
+                <ul class="toc-preview" v-show="tocOpen">
+                    <li v-for="(t, i) in tocList" :key="i"
+                        :style="{ paddingLeft: (t.level * 16 + 8) + 'px' }">
+                        {{ t.title }} <span class="toc-page">第 {{ t.page }} 页</span>
+                    </li>
+                </ul>
+            </div>
+        </div>
+
+        <!-- 商品信息编辑表单（全量字段，实时保存） -->
+        <div class="card fade-up d1" style="max-width:760px">
+            <h3 style="font-family:var(--font-serif);font-size:18px;font-weight:700;margin-bottom:4px">
+                编辑商品信息（上架前确认）
+            </h3>
+            <p style="color:var(--ink-3);font-size:12px;margin-bottom:20px">
+                带 <span style="color:var(--danger)">*</span> 为必填项，解析结果已自动填充，可自由修改补全
+            </p>
+
+            <div class="form-item">
+                <label>商品名称（书名）<span class="req">*</span></label>
+                <el-input v-model="form.name" placeholder="2~50 个字符" maxlength="50" @input="autoSave"></el-input>
+                <div class="form-hint">必填 · 2~50 个字符</div>
+            </div>
+            <div class="form-row">
+                <div class="form-item">
+                    <label>作者<span class="req">*</span></label>
+                    <el-input v-model="form.author" placeholder="2~30 个字符" maxlength="30" @input="autoSave"></el-input>
+                    <div class="form-hint">必填 · 2~30 字</div>
+                </div>
+                <div class="form-item">
+                    <label>出版社<span class="req">*</span></label>
+                    <el-input v-model="form.publisher" placeholder="2~50 个字符" maxlength="50" @input="autoSave"></el-input>
+                    <div class="form-hint">必填 · 2~50 字</div>
+                </div>
+            </div>
+            <div class="form-row">
+                <div class="form-item">
+                    <label>定价（元）<span class="req">*</span></label>
+                    <input class="form-control" v-model="form.price" type="number" step="0.01"
+                           min="0.01" max="99999" placeholder="如 12.50" @input="autoSave">
+                    <div class="form-hint">必填 · 0.01~99999 元</div>
+                </div>
+                <div class="form-item">
+                    <label>库存（份）<span class="req">*</span></label>
+                    <input class="form-control" v-model="form.stock" type="number" min="0" max="9999" @input="autoSave">
+                    <div class="form-hint">必填 · 0~9999</div>
+                </div>
+            </div>
+            <div class="form-row">
+                <div class="form-item">
+                    <label>成色等级<span class="req">*</span></label>
+                    <el-select style="width:100%" v-model="form.conditionGrade" placeholder="请选择成色" @change="autoSave">
+                        <el-option label="请选择成色" value=""></el-option>
+                        <el-option label="全新" value="NEW"></el-option>
+                        <el-option label="九成新" value="LIKE_NEW"></el-option>
+                        <el-option label="八成新" value="GOOD"></el-option>
+                        <el-option label="七成新及以下" value="FAIR"></el-option>
+                    </el-select>
+                    <div class="form-hint">必填</div>
+                </div>
+                <div class="form-item">
+                    <label>书籍分类<span class="req">*</span></label>
+                    <el-select style="width:100%" v-model="form.categoryId" placeholder="请选择分类" @change="autoSave">
+                        <el-option label="请选择分类" value=""></el-option>
+                        <el-option v-for="c in categories" :key="c.id" :label="c.name" :value="c.id"></el-option>
+                    </el-select>
+                    <div class="form-hint">必填</div>
+                </div>
+            </div>
+            <div class="form-item">
+                <label>成色描述<span class="req">*</span></label>
+                <el-input type="textarea" :rows="2" v-model="form.conditionDesc" maxlength="200"
+                          placeholder="5~200 字，电子书可描述版本/水印/清晰度情况" @input="autoSave"></el-input>
+                <div class="form-hint">必填 · 5~200 字</div>
+            </div>
+            <div class="form-item">
+                <label>封面图片<span class="req">*</span></label>
+                <div style="display:flex;gap:12px;align-items:center">
+                    <el-input v-model="form.coverImage" placeholder="已自动提取封面，可更换" readonly></el-input>
+                    <el-button plain size="small" style="white-space:nowrap" @click="$refs.coverFileInput.click()">更换封面</el-button>
+                    <input type="file" ref="coverFileInput" accept=".jpg,.jpeg,.png,.gif,.webp" style="display:none" @change="onCoverUpload">
+                </div>
+                <div class="form-hint">已自动提取 PDF 首页作为封面，支持更换（jpg/png/gif/webp，≤5MB）</div>
+            </div>
+            <div class="form-item">
+                <label>商品详情描述（选填）</label>
+                <el-input type="textarea" :rows="3" v-model="form.description" maxlength="500"
+                          placeholder="最多 500 字，可补充书籍简介、适用人群等" @input="autoSave"></el-input>
+                <div class="form-hint">选填 · 最多 500 字</div>
+            </div>
+            <div class="form-row">
+                <div class="form-item">
+                    <label>商品标签（选填）</label>
+                    <el-input v-model="form.tags" placeholder="多个标签用逗号分隔，如：教材,考研,计算机"
+                           maxlength="200" @input="autoSave"></el-input>
+                    <div class="form-hint">选填 · 逗号分隔，最多 200 字</div>
+                </div>
+                <div class="form-item">
+                    <label>销售规则（选填）</label>
+                    <el-input v-model="form.saleRule" placeholder="如：电子书虚拟发货，付款后在线阅读"
+                           maxlength="200" @input="autoSave"></el-input>
+                    <div class="form-hint">选填 · 最多 200 字</div>
+                </div>
+            </div>
+
+            <!-- 版权保护说明 -->
+            <div class="copyright-tip">
+                版权保护：上架后自动生成「前 20 页」在线试读资源，读者仅可在线阅读试读内容，
+                平台不提供任何 PDF 文件下载入口，完整源文件不会对外暴露。
+            </div>
+
+            <div style="display:flex;gap:12px;margin-top:18px">
+                <el-button type="primary" @click="publish" :disabled="publishing">
+                    {{ publishing ? '正在上架…' : '确认上架' }}
+                </el-button>
+                <el-button plain @click="saveDraftNow">保存草稿</el-button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ============ 步骤 4：上架完成 ============ -->
+    <div class="card fade-up" v-show="step === 'done'" style="padding:48px 28px;text-align:center">
+        <div style="font-size:62px"></div>
+        <h2 style="font-family:var(--font-serif);font-size:26px;margin:14px 0 8px">上架成功，商品已全平台可售！</h2>
+        <p style="color:var(--ink-2);font-size:14px;line-height:1.9">
+            《{{ doneInfo.name }}》已生成在线试读资源（前 20 页），商品状态已标记为可售，<br>
+            全平台商品列表与搜索已实时同步，用户可立即检索并购买。
+        </p>
+        <div style="display:flex;gap:12px;justify-content:center;margin-top:22px;flex-wrap:wrap">
+            <a class="btn btn-primary" :href="'/goods/' + doneInfo.goodsId">查看商品详情页</a>
+            <el-button plain @click="continueImport">继续导入新书籍</el-button>
+            <a class="btn btn-ghost" :href="'/preview/' + doneInfo.goodsId">试读预览效果</a>
+        </div>
+    </div>
+
+    <!-- ============ 上传历史记录 ============ -->
+    <div class="card fade-up d2" style="padding:20px 22px;margin-top:20px">
+        <div style="display:flex;align-items:center;gap:12px;margin-bottom:14px">
+            <h3 style="font-family:var(--font-serif);font-size:18px;font-weight:700">上传历史记录</h3>
+            <el-tag type="primary" size="small">共 {{ historyTotal }} 条</el-tag>
+            <el-button plain size="small" style="margin-left:auto" @click="loadHistory(1)">刷新</el-button>
+        </div>
+        <div style="overflow-x:auto" v-if="history.length">
+            <table class="table">
+                <thead>
+                <tr><th>文件</th><th>大小</th><th>状态</th><th>导入时间</th><th>说明</th><th style="min-width:220px">操作</th></tr>
+                </thead>
+                <tbody>
+                <tr v-for="t in history" :key="t.id">
+                    <td>
+                        <div style="font-weight:700;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"
+                             :title="t.fileName">{{ t.fileName }}</div>
+                        <div style="color:var(--ink-3);font-size:11.5px" v-if="t.title">《{{ t.title }}》</div>
+                    </td>
+                    <td style="white-space:nowrap">{{ fmtSize(t.fileSize) }}</td>
+                    <td>
+                        <status-pill :status="t.status"></status-pill>
+                    </td>
+                    <td style="white-space:nowrap">{{ fmtTime(t.createTime) }}</td>
+                    <td style="max-width:240px;font-size:12px;color:var(--ink-3)">
+                        {{ t.errorMsg || (t.goodsId ? '商品 #' + t.goodsId : '—') }}
+                    </td>
+                    <td>
+                        <!-- 失败一键重试 -->
+                        <el-button plain size="small" v-if="t.status === 'FAILED'" @click="retryTask(t)">一键重试</el-button>
+                        <!-- 未完成上传：继续（断点续传） -->
+                        <el-button plain size="small" v-if="t.status === 'UPLOADING'" @click="resumeTask(t)">继续上传</el-button>
+                        <!-- 解析完成：继续编辑上架 -->
+                        <el-button plain size="small" v-if="t.status === 'PARSED'" @click="editTask(t)">编辑上架</el-button>
+                        <!-- 已上架：查看商品 + 二次上架 -->
+                        <a class="btn btn-ghost btn-sm" v-if="t.status === 'LISTED' && t.goodsId" :href="'/goods/' + t.goodsId">查看商品</a>
+                        <el-button plain size="small" v-if="t.status === 'LISTED'" @click="relistTask(t)">二次上架</el-button>
+                    </td>
+                </tr>
+                </tbody>
+            </table>
+            <el-button plain size="small" style="margin-top:12px"
+                    v-if="history.length < historyTotal" @click="loadHistory(historyPage + 1)">加载更多</el-button>
+        </div>
+        <empty-tip v-else text="暂无导入记录，上传第一本 PDF 书籍开始体验"></empty-tip>
+    </div>
+
+    <!-- ============ 取消上传二次确认弹层 ============ -->
+    <div class="modal-mask" v-if="cancelModal" @click.self="cancelModal = false">
+        <div class="modal-box">
+            <h3 style="font-family:var(--font-serif);font-size:18px;font-weight:700">确认取消上传？</h3>
+            <p style="color:var(--ink-2);font-size:13px;line-height:1.9;margin:12px 0 20px">
+                取消后本次已上传的分片数据将被清理（临时资源删除），<br>
+                文件需要重新上传。如需暂停，可直接关闭页面，稍后从「上传历史」继续。
+            </p>
+            <div style="display:flex;gap:12px;justify-content:flex-end">
+                <el-button plain @click="cancelModal = false">继续上传</el-button>
+                <el-button type="danger" @click="confirmCancel">确认取消并清理</el-button>
+            </div>
+        </div>
+    </div>
+
+    <toast-host></toast-host>
+</main>
+
+<footer th:replace="~{fragments :: footer}"></footer>
+
+<script th:inline="javascript">
+    window.APP_BOOTSTRAP = {
+        loggedIn: true,
+        pageData: {
+            categories: /*[[${categories}]]*/ []
+        }
+    };
+</script>
+<div th:replace="~{fragments :: scripts}"></div>
+<script type="module" th:src="@{/js/app/import.js}"></script>
+
+</body>
+</html>

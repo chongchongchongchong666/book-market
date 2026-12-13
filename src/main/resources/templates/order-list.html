@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<!-- ============================================================
+     我的订单页 v2：订单卡片（主表信息 + 明细快照 + 收货信息）
+     数据隔离：仅展示本人订单（服务端 SQL + Service 双重保证）
+     ============================================================ -->
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head><th:block th:replace="~{fragments :: head-full('我的订单 · 卷卷书市')}" /></head>
+<body>
+
+<header th:replace="~{fragments :: header}"></header>
+
+<main class="container" id="app" v-cloak>
+    <div class="section-head fade-up" style="margin-top:30px">
+        <h2 class="section-title"><span class="bar"></span>我的订单</h2>
+        <span class="section-sub">仅展示本人订单 · 金额由后端计算 · 下单即扣库存</span>
+    </div>
+
+    <!-- 状态筛选 tab（服务端筛选，分页导航保持条件） -->
+    <div class="order-tabs fade-up">
+        <a th:classappend="${status == null or status == ''} ? 'active'" th:href="@{/order/list(keyword=${keyword})}">全部</a>
+        <a th:classappend="${status == 'SUBMITTED'} ? 'active'" th:href="@{/order/list(status='SUBMITTED', keyword=${keyword})}">待支付</a>
+        <a th:classappend="${status == 'PAID'} ? 'active'" th:href="@{/order/list(status='PAID', keyword=${keyword})}">待收货</a>
+        <a th:classappend="${status == 'COMPLETED'} ? 'active'" th:href="@{/order/list(status='COMPLETED', keyword=${keyword})}">已完成</a>
+        <a th:classappend="${status == 'CANCELLED'} ? 'active'" th:href="@{/order/list(status='CANCELLED', keyword=${keyword})}">已取消</a>
+    </div>
+
+    <!-- 订单搜索（订单号 / 商品名称） -->
+    <form class="card fade-up" th:action="@{/order/list}" method="get" style="display:flex;gap:10px;padding:12px 16px;margin-bottom:16px">
+        <input type="hidden" name="status" th:value="${status}">
+        <input class="form-control" type="text" name="keyword" th:value="${keyword}"
+               placeholder="搜索订单号 / 商品名称…" style="flex:1">
+        <button class="btn btn-primary btn-sm" type="submit">搜索</button>
+        <a class="btn btn-ghost btn-sm" th:if="${keyword != null and keyword != ''}"
+           th:href="@{/order/list(status=${status})}">清空</a>
+    </form>
+
+    <!-- 订单卡片 -->
+    <div class="order-card reveal" v-for="d in orders" :key="d.order.id">
+        <div class="head">
+            <span class="order-no">订单号 {{ d.order.orderNo }}</span>
+            <span style="color:var(--ink-3);font-size:12.5px">{{ fmtTime(d.order.createTime) }}</span>
+            <!-- 支付状态徽章 -->
+            <status-pill :status="d.order.status"></status-pill>
+            <span style="margin-left:auto;color:var(--brand-dark);font-family:var(--font-serif);
+                          font-weight:700;font-size:19px">
+                <span style="font-size:13px">¥</span>{{ money(d.order.totalAmount) }}
+            </span>
+        </div>
+        <div class="body">
+            <!-- 明细快照 -->
+            <div class="order-item-row" v-for="it in d.items" :key="it.id">
+                <img class="order-cover" :src="it.coverImage" :alt="it.goodsName" loading="lazy">
+                <div style="flex:1">
+                    <div style="font-weight:700">{{ it.goodsName }}</div>
+                    <div style="color:var(--ink-3);font-size:11.5px">成交快照价（下单时刻）</div>
+                </div>
+                <div style="color:var(--ink-2)">
+                    ¥{{ money(it.price) }} × {{ it.count }}
+                </div>
+            </div>
+
+            <!-- 收货信息 -->
+            <div style="color:var(--ink-3);font-size:12.5px;margin-top:12px" v-if="d.order.receiverName">
+                收货人：{{ d.order.receiverName }} · {{ d.order.receiverPhone }} · {{ d.order.receiverAddress }}
+            </div>
+
+            <div style="margin-top:12px;display:flex;gap:10px;flex-wrap:wrap">
+                <!-- 待支付订单：去支付 / 取消订单 -->
+                <el-button type="primary" size="small" v-if="d.order.status === 'SUBMITTED'"
+                           @click="goPay(d.order)">去支付</el-button>
+                <el-button plain size="small" v-if="d.order.status === 'SUBMITTED'"
+                           @click="cancelOrder(d.order)">取消订单</el-button>
+                <!-- 待收货订单：确认收货 -->
+                <el-button type="success" size="small" v-if="d.order.status === 'PAID'"
+                           @click="confirmReceive(d.order)">确认收货</el-button>
+                <!-- 已支付/已完成订单：退货退款入口 -->
+                <el-button plain size="small"
+                           v-if="d.order.status === 'PAID' || d.order.status === 'COMPLETED'"
+                           @click="openReturn(d.order)">申请退货</el-button>
+                <!-- 已完成/已取消/已退货订单：再来一单 + 删除 -->
+                <el-button plain size="small"
+                           v-if="['COMPLETED','CANCELLED','RETURNED'].indexOf(d.order.status) >= 0"
+                           @click="rebuy(d.order)">再来一单</el-button>
+                <el-button type="danger" plain size="small"
+                           v-if="['COMPLETED','CANCELLED'].indexOf(d.order.status) >= 0"
+                           @click="deleteOrder(d.order)">删除</el-button>
+                <a class="btn btn-ghost btn-sm" :href="'/order/' + d.order.id">订单详情</a>
+            </div>
+        </div>
+    </div>
+
+    <!-- 空态 -->
+    <div class="card fade-up" v-if="!orders.length">
+        <empty-tip text="还没有订单，去挑选好书下单吧"></empty-tip>
+        <div style="text-align:center;margin-top:-30px;padding-bottom:20px">
+            <a class="btn btn-primary" href="/goods/list">去挑好书</a>
+        </div>
+    </div>
+
+    <!-- 服务端分页导航（每页 10 单，仅多页时展示，保持筛选条件） -->
+    <div th:if="${pageResult != null and pageResult.totalPages > 1}"
+         style="display:flex;gap:12px;justify-content:center;align-items:center;margin:26px 0 10px">
+        <a class="btn btn-ghost btn-sm" th:if="${pageResult.page > 1}"
+           th:href="@{/order/list(page=${pageResult.page - 1}, status=${status}, keyword=${keyword})}">上一页</a>
+        <span style="color:var(--ink-3);font-size:13px"
+              th:text="|第 ${pageResult.page} / ${pageResult.totalPages} 页 · 共 ${pageResult.total} 单|">第 1 页</span>
+        <a class="btn btn-ghost btn-sm" th:if="${pageResult.page < pageResult.totalPages}"
+           th:href="@{/order/list(page=${pageResult.page + 1}, status=${status}, keyword=${keyword})}">下一页</a>
+    </div>
+
+    <!-- ============ 退货退款申请弹层 ============ -->
+    <div class="modal-mask" v-if="returnModal" @click.self="returnModal = false">
+        <div class="modal-box">
+            <h3 style="font-family:var(--font-serif);font-size:18px;font-weight:700">
+                申请退货退款 <el-tag type="info" size="small">{{ returnForm.orderNo }}</el-tag>
+            </h3>
+            <div class="form-item" style="margin-top:14px">
+                <label>退货原因类型<span class="req" style="color:var(--danger)">*</span></label>
+                <el-select style="width:100%" v-model="returnForm.reasonType">
+                    <el-option label="质量问题（缺页/破损/内容异常）" value="质量问题"></el-option>
+                    <el-option label="与描述不符" value="与描述不符"></el-option>
+                    <el-option label="发错货" value="发错货"></el-option>
+                    <el-option label="不想要了" value="不想要了"></el-option>
+                    <el-option label="其他原因" value="其他原因"></el-option>
+                </el-select>
+            </div>
+            <div class="form-item">
+                <label>补充说明</label>
+                <el-input type="textarea" v-model="returnForm.detail" :rows="2" maxlength="180"
+                          placeholder="补充说明具体情况（选填，合计不超过 200 字）"></el-input>
+                <div class="form-hint">审核结果将由流水管理员在 1~3 个工作日内处理</div>
+            </div>
+            <div class="form-item">
+                <label>退货凭证（图片，选填）</label>
+                <div style="display:flex;gap:12px;align-items:center">
+                    <el-input v-model="returnForm.evidence" placeholder="上传凭证图片地址" readonly></el-input>
+                    <label class="btn btn-ghost btn-sm" style="white-space:nowrap;cursor:pointer">
+                        上传凭证
+                        <input type="file" accept=".jpg,.jpeg,.png,.gif,.webp" style="display:none" @change="onEvidenceUpload">
+                    </label>
+                </div>
+                <img v-if="returnForm.evidence" :src="returnForm.evidence" alt="凭证预览"
+                     style="width:88px;height:88px;border-radius:0;object-fit:cover;margin-top:10px;border:1px solid var(--line)">
+            </div>
+            <div style="display:flex;gap:12px;justify-content:flex-end;margin-top:16px">
+                <el-button plain @click="returnModal = false">取消</el-button>
+                <el-button type="primary" @click="submitReturn" :disabled="returnSubmitting">
+                    {{ returnSubmitting ? '提交中…' : '提交退货申请' }}
+                </el-button>
+            </div>
+        </div>
+    </div>
+
+    <toast-host></toast-host>
+</main>
+
+<footer th:replace="~{fragments :: footer}"></footer>
+
+<script th:inline="javascript">
+    window.APP_BOOTSTRAP = {
+        loggedIn: true,
+        pageData: {
+            orders: /*[[${orders}]]*/ [],
+            cartCount: /*[[${cartCount}]]*/ 0
+        }
+    };
+</script>
+<div th:replace="~{fragments :: scripts}"></div>
+<script type="module" th:src="@{/js/app/orders.js}"></script>
+
+</body>
+</html>

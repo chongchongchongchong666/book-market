@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<!-- ============================================================
+     商品检索页 v2：成色筛选 + 价格区间 + 分类 + 排序 + 分页
+     筛选状态由 Vue 管理，提交走 URL 参数（保留可分享的检索链接）
+     ============================================================ -->
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head><th:block th:replace="~{fragments :: head-full('商品检索 · 卷卷书市')}" /></head>
+<body>
+
+<header th:replace="~{fragments :: header}"></header>
+
+<main class="container" id="app" v-cloak>
+
+    <!-- 页面标题区：与全站宽松版式统一（字重 + 留白建立层级） -->
+    <div class="section-head fade-up" style="margin-top:38px">
+        <h2 class="section-title">全部商品</h2>
+        <span class="section-sub">按成色、价格与分类筛选，找到合适的那一本</span>
+    </div>
+
+    <!-- 筛选面板 -->
+    <div class="filter-panel fade-up d1">
+        <!-- 成色筛选 -->
+        <div class="filter-row">
+            <span class="label">成色</span>
+            <div class="chip-group">
+                <button class="chip" v-for="g in gradeOptions" :key="g.value"
+                        :class="{ active: (param.conditionGrade || '') === g.value }"
+                        @click="apply({ conditionGrade: g.value })">{{ g.label }}</button>
+            </div>
+        </div>
+        <!-- 自定义价格区间 -->
+        <div class="filter-row">
+            <span class="label">价格</span>
+            <div class="price-range">
+                <el-input type="number" size="small" style="width:96px" min="0" step="0.01" placeholder="最低价"
+                          v-model="minDraft" @keyup.enter="applyPrice"></el-input>
+                <span style="color:var(--ink-3)">—</span>
+                <el-input type="number" size="small" style="width:96px" min="0" step="0.01" placeholder="最高价"
+                          v-model="maxDraft" @keyup.enter="applyPrice"></el-input>
+                <el-button plain size="small" @click="applyPrice">确定</el-button>
+            </div>
+        </div>
+        <!-- 分类精准检索 -->
+        <div class="filter-row">
+            <span class="label">分类</span>
+            <div class="chip-group">
+                <button class="chip" :class="{ active: !param.categoryId }"
+                        @click="apply({ categoryId: '' })">全部分类</button>
+                <button class="chip" v-for="c in categories" :key="c.id"
+                        :class="{ active: String(param.categoryId) === String(c.id) }"
+                        @click="apply({ categoryId: c.id })">{{ c.name }}</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 排序栏 -->
+    <div class="sort-bar fade-up d1">
+        <button class="sort-btn" v-for="s in sortOptions" :key="s.value"
+                :class="{ active: (param.sort || 'default') === s.value }"
+                @click="apply({ sort: s.value })">{{ s.label }}</button>
+        <span class="result-count">共 <b>{{ pageResult.total }}</b> 本符合条件的二手书</span>
+    </div>
+
+    <!-- 检索结果 -->
+    <div class="goods-grid" v-if="pageResult.list.length">
+        <goods-card v-for="g in pageResult.list" :key="g.id" :goods="g"></goods-card>
+    </div>
+    <empty-tip v-else text="没有找到符合条件的二手书，试试调整筛选条件吧"></empty-tip>
+
+    <!-- 分页 -->
+    <pager :page="pageResult.page" :total-pages="pageResult.totalPages" @change="goPage"></pager>
+
+    <toast-host></toast-host>
+</main>
+
+<footer th:replace="~{fragments :: footer}"></footer>
+
+<script th:inline="javascript">
+    window.APP_BOOTSTRAP = {
+        loggedIn: /*[[${session.LOGIN_USER != null}]]*/ false,
+        pageData: {
+            param: /*[[${param}]]*/ {},
+            pageResult: /*[[${pageResult}]]*/ { list: [], total: 0, totalPages: 1, page: 1 },
+            categories: /*[[${categories}]]*/ [],
+            cartCount: /*[[${session.LOGIN_USER != null ? cartCount : 0}]]*/ 0
+        }
+    };
+</script>
+<div th:replace="~{fragments :: scripts}"></div>
+<script type="module" th:src="@{/js/app/goods.js}"></script>
+
+</body>
+</html>

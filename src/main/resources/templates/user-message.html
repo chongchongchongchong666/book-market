@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<!-- ============================================================
+     消息中心页 v1：全部 / 仅看未读筛选 + 消息列表 + 全部已读
+     数据来源：GET /user/message/api/list 客户端分页渲染
+     ============================================================ -->
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head><th:block th:replace="~{fragments :: head-full('消息中心 · 卷卷书市')}" /></head>
+<body data-page="message">
+
+<header th:replace="~{fragments :: header}"></header>
+
+<main class="container" id="app" v-cloak>
+    <!-- 页内二级导航（当前页高亮） -->
+    <nav class="card us-nav fade-up">
+        <a v-for="n in navs" :key="n.key" :href="n.href"
+           class="us-nav-item" :class="{ active: n.key === activePage }">{{ n.label }}</a>
+    </nav>
+
+    <div class="section-head fade-up">
+        <h2 class="section-title"><span class="bar"></span>消息中心</h2>
+        <span class="section-sub">共 <b style="color:var(--brand)">{{ total }}</b> 条消息</span>
+    </div>
+
+    <!-- 筛选 + 全部已读 -->
+    <div class="card fade-up us-toolbar">
+        <div class="chip-group">
+            <button class="chip" :class="{ active: !unreadOnly }" @click="switchFilter(false)">全部</button>
+            <button class="chip" :class="{ active: unreadOnly }" @click="switchFilter(true)">仅看未读</button>
+        </div>
+        <el-button class="us-read-all" size="small" :loading="readingAll"
+                   @click="readAll">全部已读</el-button>
+    </div>
+
+    <!-- 消息列表：点击整条标记已读 -->
+    <div class="us-msg-list" v-if="list.length">
+        <div class="card us-msg" :class="{ unread: isUnread(m) }"
+             v-for="m in list" :key="m.id" @click="markRead(m)">
+            <div class="us-msg-head">
+                <!-- 未读圆点 -->
+                <span class="us-dot" v-if="isUnread(m)"></span>
+                <b class="us-msg-title">{{ m.title }}</b>
+                <!-- 类型标签（后端 typeText 已是中文类型名） -->
+                <el-tag size="small" type="info">{{ m.typeText }}</el-tag>
+                <span class="us-msg-time">{{ fmtTime(m.createTime) }}</span>
+            </div>
+            <div class="us-msg-content">{{ m.content }}</div>
+        </div>
+    </div>
+
+    <!-- 空态 -->
+    <div class="card fade-up" v-if="!list.length">
+        <empty-tip :text="unreadOnly ? '没有未读消息' : '暂无消息'"></empty-tip>
+    </div>
+
+    <!-- 分页 -->
+    <div style="display:flex;justify-content:center;margin:26px 0 10px" v-if="totalPages > 1">
+        <el-pagination :current-page="page" :page-size="pageSize" :total="total"
+                       :pager-count="7" layout="prev, pager, next" background
+                       @current-change="onPageChange"></el-pagination>
+    </div>
+
+    <toast-host></toast-host>
+</main>
+
+<footer th:replace="~{fragments :: footer}"></footer>
+
+<script th:inline="javascript">
+    window.APP_BOOTSTRAP = {
+        loggedIn: true,
+        pageData: {
+            cartCount: /*[[${cartCount}]]*/ 0
+        }
+    };
+</script>
+<div th:replace="~{fragments :: scripts}"></div>
+<script type="module" th:src="@{/js/app/user-space.js}"></script>
+
+<style>
+    /* 工具条：筛选 chips + 全部已读 */
+    .us-toolbar {
+        display: flex; align-items: center; justify-content: space-between;
+        gap: 12px; flex-wrap: wrap; margin: 18px 0;
+    }
+    .us-read-all { margin-left: auto; }
+    /* 消息列表 */
+    .us-msg-list { display: flex; flex-direction: column; gap: 12px; margin: 18px 0; }
+    .us-msg {
+        cursor: pointer;
+        transition: box-shadow .2s ease, transform .2s ease, border-color .2s ease;
+    }
+    .us-msg:hover { box-shadow: var(--shadow-sm); transform: translateY(-2px); }
+    .us-msg.unread { border-left: 4px solid var(--brand); }
+    .us-msg-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .us-msg-title { font-size: 15px; color: var(--ink); }
+    .us-msg-time { margin-left: auto; color: var(--ink-3); font-size: 12px; }
+    /* 未读圆点 */
+    .us-dot {
+        width: 9px; height: 9px; border-radius: 50%; background: var(--brand); flex-shrink: 0;
+    }
+    .us-msg-content {
+        color: var(--ink-2); font-size: 13.5px; line-height: 1.9; margin-top: 8px;
+    }
+</style>
+
+</body>
+</html>

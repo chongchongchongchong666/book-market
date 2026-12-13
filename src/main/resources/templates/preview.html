@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<!-- ============================================================
+     图书预览页：PDF.js 在线阅读器
+     能力：翻页 / 缩放（放大缩小·适应宽度）/ 进度跳转 / 目录导航
+     渲染：PDF.js（本地 vendor）+ Canvas，PC 与移动端响应式
+     ============================================================ -->
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head><th:block th:replace="~{fragments :: head-full(${goods.name} + ' · 在线预览 · 卷卷书市')}" /></head>
+<body style="background:#EDE8DF">
+
+<header th:replace="~{fragments :: header}"></header>
+
+<main id="app" v-cloak>
+    <!-- 阅读器工具栏 -->
+    <div class="reader-toolbar">
+        <div class="reader-toolbar-inner">
+            <!-- 左：返回 + 书名 + 目录 -->
+            <div class="reader-left">
+                <a class="btn btn-ghost btn-sm" :href="'/goods/' + goodsId">← 返回</a>
+                <span class="reader-title">{{ goods.name }}</span>
+                <el-button plain size="small" class="reader-toc-btn" @click="tocOpen = !tocOpen"
+                        v-if="outline.length">目录</el-button>
+            </div>
+            <!-- 中：翻页 -->
+            <div class="reader-pager">
+                <el-button plain size="small" :disabled="page <= 1" @click="goPage(page - 1)">‹ 上一页</el-button>
+                <input class="reader-page-input" type="number" min="1" :max="totalPages"
+                       v-model.number="pageInput" @keyup.enter="goPage(pageInput)" @change="goPage(pageInput)">
+                <span class="reader-page-total">/ {{ totalPages }}</span>
+                <el-button plain size="small" :disabled="page >= totalPages" @click="goPage(page + 1)">下一页 ›</el-button>
+            </div>
+            <!-- 右：缩放 -->
+            <div class="reader-zoom">
+                <el-button plain size="small" @click="zoomOut">− 缩小</el-button>
+                <span class="reader-zoom-text">{{ Math.round(zoom * 100) }}%</span>
+                <el-button plain size="small" @click="zoomIn">放大 ＋</el-button>
+                <el-button plain size="small" @click="fitWidth">适应宽度</el-button>
+            </div>
+        </div>
+        <!-- 进度条（拖动跳转） -->
+        <div class="reader-progress">
+            <input type="range" min="1" :max="Math.max(totalPages, 1)" v-model.number="page"
+                   @input="goPage(page)">
+        </div>
+    </div>
+
+    <!-- 阅读主体：目录侧栏 + 文档画布 -->
+    <div class="reader-body" :class="{ 'toc-open': tocOpen }">
+        <!-- 目录侧栏（PDF outline，多级缩进） -->
+        <aside class="reader-toc" v-show="tocOpen">
+            <h3>目录</h3>
+            <ul class="toc-list">
+                <li v-for="(item, i) in flatOutline" :key="i" :style="{ paddingLeft: (item.level * 14 + 12) + 'px' }">
+                    <a href="javascript:void(0)" @click="jumpToDest(item)" :title="item.title">
+                        {{ item.title }}
+                    </a>
+                </li>
+            </ul>
+            <div class="toc-empty" v-if="!outline.length">本文档暂无目录信息</div>
+        </aside>
+
+        <!-- 文档画布区 -->
+        <div class="reader-stage" ref="stage">
+            <!-- PDF 画布（禁右键/拖拽，防止内容被直接保存，版权保护） -->
+            <div class="reader-canvas-wrap" v-show="fileType === 'PDF'"
+                 @contextmenu.prevent @dragstart.prevent>
+                <canvas ref="pdfCanvas"></canvas>
+            </div>
+            <!-- TXT 文本渲染 -->
+            <div class="reader-text" v-show="fileType === 'TXT'">
+                <pre>{{ textContent }}</pre>
+            </div>
+            <!-- 状态提示 -->
+            <div class="reader-loading" v-if="loading">正在加载文档…</div>
+            <div class="reader-loading" v-if="error">{{ error }}</div>
+        </div>
+    </div>
+
+    <toast-host></toast-host>
+</main>
+
+<!-- PDF.js 运行时（本地 vendor，无 CDN 依赖） -->
+<script th:src="@{/js/vendor/pdf.min.js}"></script>
+
+<script th:inline="javascript">
+    /* 页面数据注入（商品 + 预览文档资源） */
+    window.APP_BOOTSTRAP = {
+        loggedIn: /*[[${session.LOGIN_USER != null}]]*/ false,
+        pageData: {
+            goods: /*[[${goods}]]*/ {},
+            ebook: /*[[${ebook}]]*/ null
+        }
+    };
+</script>
+<div th:replace="~{fragments :: scripts}"></div>
+<script type="module" th:src="@{/js/app/preview.js}"></script>
+
+</body>
+</html>
