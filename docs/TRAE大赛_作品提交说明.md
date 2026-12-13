@@ -88,12 +88,7 @@
 
 ## 七、提交前需要你补齐的材料
 
-- [ ] **代码仓库地址**：把本仓库推到 GitHub / Gitee 并设为公开（当前已本地初始化 Git，首个提交 `869a2aa`）
-  ```bash
-  git remote add origin <你的仓库地址>
-  git branch -M main
-  git push -u origin main
-  ```
+- [x] **代码仓库地址（已完成）**：<https://github.com/chongchongchongchong666/book-market>（公开仓库，`main` 分支）
 - [ ] **演示视频**：按第六节路径录 3~5 分钟，覆盖交易主线 + PDF 导入 + 财务看板
 - [ ] **作品截图**：首页 / 检索 / 详情 / 购物车 / 订单 / 商家后台 / 流水看板 / PDF 导入向导（建议 1440px 宽）
 - [ ] **在线演示地址（可选）**：Trae 一键部署仅支持静态站点与 Node.js 服务，本项目为 Java 22 + Spring Boot，需自备云服务器或容器平台部署；不部署时请在报名页注明"本地运行，附演示视频"
